@@ -1,0 +1,7 @@
+# A C# file colored by its lexer, with its directives, attributes, calls and strings.
+open Store.cs
+shot colored "A C# file with its keywords, types, calls, attributes, directives and strings colored"
+# The method below, with verbatim, raw and interpolated strings and an #if block.
+at 700 500 hover
+scroll 600
+shot strings "Verbatim, raw and interpolated strings, a char and an #if block"

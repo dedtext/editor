@@ -1,0 +1,98 @@
+# vim:syntax=apparmor
+# AppArmor policy for a small photo viewer and its thumbnailer.
+# Last modified: Sun Oct 18 2026
+
+abi <abi/3.0>,
+
+#include <tunables/global>
+include <tunables/home>
+
+@{APP_LIBDIR} = /usr/lib/photoview{,-beta}
+@{APP_CACHE} = @{HOME}/.cache/photoview/ @{HOME}/.thumbnails/
+@{APP_CACHE} += /var/cache/photoview/
+$allow_network = false
+
+profile photoview /usr/bin/photoview{,-beta} flags=(complain,attach_disconnected) {
+  include <abstractions/base>
+  include <abstractions/fonts>
+  include <abstractions/freedesktop.org>
+  include if exists <local/usr.bin.photoview>
+
+  capability sys_nice,
+  capability dac_read_search,
+  deny capability sys_admin,
+
+  network unix stream,
+  network netlink raw,
+
+  signal (send, receive) set=(term, kill, usr1) peer=photoview//thumbnailer,
+  ptrace (read) peer=@{profile_name},
+
+  # Read the user's pictures, but never their keys.
+  owner @{HOME}/Pictures/** r,
+  owner @{HOME}/.config/photoview/ rw,
+  owner @{HOME}/.config/photoview/** rwk,
+  owner @{APP_CACHE}** rw,
+  deny @{HOME}/.ssh/** mrwkl,
+  audit deny /etc/shadow rw,
+
+  /usr/bin/photoview{,-beta} mr,
+  @{APP_LIBDIR}/ r,
+  @{APP_LIBDIR}/** mr,
+  @{APP_LIBDIR}/plugins/*.so m,
+  /usr/share/photoview/{icons,themes}/** r,
+  /dev/dri/card[0-9]* rw,
+  /proc/@{pid}/fd/ r,
+  "/opt/Photo View/lib/**" mr,
+
+  /usr/bin/xdg-open Px -> photoview_open,
+  /{usr/,}bin/{ba,da,}sh ix,
+  /usr/bin/convert Cx -> thumbnailer,
+  /usr/lib/photoview/helper PUx,
+
+  dbus send
+       bus=session
+       path=/org/freedesktop/Notifications
+       interface=org.freedesktop.Notifications
+       member={Notify,CloseNotification}
+       peer=(name=org.freedesktop.Notifications, label=unconfined),
+
+  dbus (receive)
+       bus=system
+       path=/org/freedesktop/login1
+       member="PrepareForSleep",
+
+  unix (send, receive) type=stream addr="@/tmp/.X11-unix/X[0-9]*",
+  mount fstype=tmpfs options=(rw, nosuid, nodev) tmpfs -> /run/photoview/,
+  umount /run/photoview/,
+  set rlimit nofile <= 4096,
+  userns create,
+  change_profile -> photoview//safe,
+
+  if $allow_network {
+    network inet stream,
+    network inet6 stream,
+  } else {
+    deny network inet,
+  }
+
+  ^safe {
+    include <abstractions/base>
+    /usr/bin/photoview r,
+  }
+
+  profile thumbnailer {
+    include <abstractions/base>
+    capability chown,
+    /usr/bin/convert mr,
+    owner @{APP_CACHE}** w,
+    link subset /tmp/thumb-* -> @{HOME}/.thumbnails/**,
+  }
+}
+
+/usr/lib/photoview/indexer flags=(enforce) {
+  include <abstractions/base>
+  file,
+  allow /srv/photos/** r,
+  rw /var/lib/photoview/index.db,
+}

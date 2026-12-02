@@ -1,0 +1,34 @@
+/* The styles of a sample page, a sample of the CSS that the lexer colors. */
+@import url("reset.css");
+
+:root {
+  --gap: 0.75rem;
+  --accent: #3b82f6;
+  --radius: calc(var(--gap) / 2);
+}
+
+html, body { margin: 0; font: 16px/1.5 "Inter", system-ui, sans-serif; }
+
+.card > a:hover,
+#main::before,
+input[type="text" i]:not(:focus-visible) {
+  color: var(--accent) !important;
+  margin: -0.5rem auto 1e1px 50%;
+  transition: opacity 150ms ease-in-out, transform .2s;
+}
+
+.grid {
+  display: grid;
+  grid-template-areas:
+    "head head"
+    "side main";
+  gap: var(--gap);
+
+  & .item { border-radius: var(--radius); }
+}
+
+@media screen and (min-width: 40em) and (prefers-color-scheme: dark) {
+  ul li + p ~ span { background: rgb(17 24 39 / 80%) url(dots.png) repeat; }
+}
+
+@keyframes spin { from { transform: rotate(0deg) } 50% { opacity: .5 } to { transform: rotate(360deg) } }

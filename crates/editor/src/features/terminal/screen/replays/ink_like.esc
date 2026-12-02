@@ -1,0 +1,52 @@
+# Written by hand after the escapes that an Ink renderer sends.
+# A line that starts with # is a comment, and each line break of the file is dropped.
+# The escapes \e, \a, \r, \n and \\ stand for ESC, BEL, CR, LF and a backslash.
+#
+# The shell's prompt and the command line come first.
+$ agent\r\n
+# The app sets its title and its modes of input.
+\e]0;✳ Agent\a
+\e[?2004h\e[?1004h\e[>1u\e[?25l
+# The first frame draws a box and a prompt inside one synchronized update.
+\e[?2026h
+\e[38;2;215;119;87m╭────────────────────────────╮\e[39m\r\n
+\e[38;2;215;119;87m│\e[39m ✻ Welcome to the app!      \e[38;2;215;119;87m│\e[39m\r\n
+\e[38;2;215;119;87m╰────────────────────────────╯\e[39m\r\n
+> \e[7m \e[27m\r\n
+\e[2m? for shortcuts\e[22m
+\e[?2026l
+# Each later frame erases the lines of the frame before it from the bottom up, then draws again.
+\e[?2026h
+\e[2K\e[1A\e[2K\e[G
+> fix the bug\e[7m \e[27m\r\n
+\e[2m? for shortcuts\e[22m
+\e[?2026l
+\e[?2026h
+\e[2K\e[1A\e[2K\e[G
+> fix the bug\r\n
+\r\n
+\e[38;2;215;119;87m✶\e[39m Thinking…\r\n
+\e[2mesc to interrupt\e[22m
+\e[?2026l
+# The spinner turns in place.
+\e[?2026h
+\e[2K\e[1A\e[2K\e[G
+\e[38;2;215;119;87m✻\e[39m Thinking…\r\n
+\e[2mesc to interrupt\e[22m
+\e[?2026l
+\e[?2026h
+\e[2K\e[1A\e[2K\e[G
+\e[38;2;215;119;87m✽\e[39m Thinking…\r\n
+\e[2mesc to interrupt\e[22m
+\e[?2026l
+# The answer replaces the spinner and links to a page.
+\e[?2026h
+\e[2K\e[1A\e[2K\e[G
+● Fixed it. See \e]8;;https://example.com/docs\e\\the docs\e]8;;\e\\.\r\n
+\r\n
+> \e[7m \e[27m
+\e[?2026l
+# On exit the app restores the modes of input and shows the cursor.
+\r\n
+\e[<u\e[?1004l\e[?2004l\e[?25h
+$

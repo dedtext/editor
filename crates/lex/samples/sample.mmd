@@ -1,0 +1,22 @@
+---
+title: The life of an edit
+config:
+  theme: neutral
+---
+%%{init: {"flowchart": {"curve": "basis"}}}%%
+flowchart LR
+    %% Each key goes through the window before a view draws it.
+    key([Key]) --> window["Window<br/>effects → reconcile → draw"]
+    window -- borrows --> features[[Features]]
+    features -->|Effect| window
+    window ==> views{Views}
+    views -.-> stores[(Stores)]
+    views & features --> marks>Marks]
+    subgraph lex [Lexing]
+        direction TB
+        line --o carried --x tokens
+    end
+    classDef hot fill:#f96,stroke:#333,stroke-width:2px
+    class key,window hot
+    stores:::hot ~~~ marks
+    click window href "https://example.com" _blank

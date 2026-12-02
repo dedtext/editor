@@ -1,0 +1,51 @@
+// The styles of a sample page, a sample of the SCSS that the lexer colors.
+@use "sass:math";
+@use "theme" as t with ($accent: #3b82f6);
+
+$gap: 0.75rem !default;
+$sides: (top, right, bottom, left);
+$breakpoints: (small: 40em, large: 64em);
+
+%plain-list { margin: 0; padding: 0; list-style: none; }
+
+@mixin respond($name) {
+  @media screen and (min-width: map-get($breakpoints, $name)) { @content; }
+}
+
+@function half($value) {
+  @return math.div($value, 2);
+}
+
+.card {
+  @extend %plain-list;
+  background: url(https://example.com/a.png) no-repeat;
+  border-radius: half($gap) !important;
+
+  &:hover,
+  &.is-active {
+    color: t.$accent;
+  }
+
+  &__title { font: 600 1.25rem/1.2 "Inter", sans-serif; }
+
+  @each $side in $sides {
+    margin-#{$side}: $gap * 2;
+  }
+
+  @for $i from 1 through 3 {
+    .col-#{$i} { width: math.percentage(math.div($i, 3)); }
+  }
+
+  @if $gap == 0 {
+    display: none;
+  } @else if $gap != 1px {
+    display: grid;
+  } @else {
+    display: block;
+  }
+
+  @include respond(large) { padding: $gap; }
+}
+
+/* A block comment
+   over two lines. */

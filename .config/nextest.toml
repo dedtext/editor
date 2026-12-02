@@ -1,0 +1,4 @@
+[profile.default]
+slow-timeout = { period = "30s", terminate-after = 4 }
+retries = 0  # retries hide races, so we don't retry failures
+fail-fast = false

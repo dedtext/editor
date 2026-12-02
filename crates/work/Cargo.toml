@@ -1,0 +1,28 @@
+[package]
+name = "editor-work"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Runs work off the frame on a thread of its own."
+
+[lints]
+workspace = true
+
+[lib]
+name = "work"
+doctest = false
+
+[features]
+testing = []
+
+[dependencies]
+egui = { workspace = true }
+
+[target.'cfg(unix)'.dependencies]
+# The process groups of external work, and the signals that end them.
+libc = { workspace = true }
+
+[target.'cfg(windows)'.dependencies]
+# The Job Objects that end external work with its descendants.
+windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_Security", "Win32_System_JobObjects", "Win32_System_Threading"] }

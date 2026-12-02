@@ -1,0 +1,11 @@
+# A Jupyter notebook, which is JSON on disk, shown as the cells of its percent text.
+open explore.ipynb
+shot cells "A Jupyter notebook in its cells, a Markdown cell and two code cells"
+# A click on the left half of the toggle.
+at 899 16
+shot source "The notebook in its source, the percent text that it is edited as"
+# A click on the right half of the toggle, then on Run All.
+at 1074 16
+at 1050 16
+wait 1s
+shot run "The notebook after Run All, each cell's output under it"

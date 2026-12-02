@@ -1,0 +1,67 @@
+% A short article on the lending library's fines, in LaTeX.
+\documentclass[11pt,a4paper]{article}
+\usepackage{amsmath,amssymb}
+\usepackage[utf8]{inputenc}
+\usepackage{listings}
+
+\newcommand{\fine}[2]{#1 \times #2}
+\newcommand*\cents{\,\text{¢}}
+\DeclareMathOperator{\overdue}{overdue}
+\def\library{The Lending Library}
+
+\makeatletter
+\def\@maketitle{\begin{center}\LARGE\@title\end{center}}
+\makeatother
+
+\title{Fines at \library}
+\author{The Board}
+
+\begin{document}
+\maketitle
+\tableofcontents
+
+\section{Introduction}\label{sec:intro}
+A member pays a fine for each day that a copy is late, as Section~\ref{sec:rate} sets out.
+The rate is \$0.25 a day, so a week costs $7 \cdot 0.25 = 1.75$ dollars.
+\emph{No} fine is charged on a holiday, and \textbf{every} fine is capped at \(10\cents\).
+
+\section{The rate}\label{sec:rate}
+\begin{equation}
+  f(d) = \min\left(\fine{r}{\overdue(d)}, c\right) % capped
+\end{equation}
+where $r$ is the rate and $c$ is the cap. Summed over a member's loans,
+\begin{align*}
+  F &= \sum_{i=1}^{n} f(d_i) \\
+    &\le n c.
+\end{align*}
+A display that spans lines:
+\[
+  \int_0^\infty e^{-x}\,dx = 1
+\]
+$$a^2 + b^2 = c^2$$
+
+\subsection*{Conditions}
+\begin{itemize}
+  \item A copy returned before noon is not late.
+  \item A lost copy costs its price \& a fee of 5\%.
+\end{itemize}
+
+\ifdefined\draft
+  \textit{Draft copy.}
+\else
+  \relax
+\fi
+
+\section{Code}
+The nightly job runs \verb|fines --all| and prints a table.
+\begin{lstlisting}[language=SQL]
+SELECT member_id, sum(cents) FROM fines GROUP BY member_id; % not a comment
+\end{lstlisting}
+
+\begin{comment}
+This paragraph is left out of the build.
+\end{comment}
+
+\bibliographystyle{plain}
+\bibliography{refs}
+\end{document}

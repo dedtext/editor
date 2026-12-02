@@ -1,0 +1,92 @@
+[package]
+name = "editor"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "A simple, fast, full-featured code editor."
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "ded"
+path = "src/main.rs"
+
+[dependencies]
+editor-dissect = { workspace = true }
+editor-lex = { workspace = true }
+editor-ui = { workspace = true }
+editor-work = { workspace = true }
+
+anyhow = { workspace = true }
+clap = { workspace = true }
+eframe = { workspace = true }
+egui = { workspace = true }
+ignore = { workspace = true }
+notify = { workspace = true }
+regex = { workspace = true }
+memchr = { workspace = true }
+ropey = { workspace = true }
+ec4rs = { workspace = true }
+avt = { workspace = true }
+vte = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+toml = { workspace = true }
+libc = { workspace = true }
+url = { workspace = true }
+parquet = { workspace = true }
+arrow-array = { workspace = true }
+arrow-cast = { workspace = true }
+arrow-schema = { workspace = true }
+skrifa = { workspace = true }
+flate2 = { workspace = true }
+brotli-decompressor = { workspace = true }
+latex-rust = { workspace = true }
+tiny-skia = { workspace = true }
+image = { workspace = true }
+arboard = { workspace = true }
+resvg = { workspace = true }
+svgtypes = { workspace = true }
+mermaid-svg = { workspace = true }
+ureq = { workspace = true, optional = true }
+base64 = { workspace = true }
+wry = { workspace = true, optional = true }
+raw-window-handle = { workspace = true }
+dunce = { workspace = true }
+
+# The platform's menu bar, and the files that Finder copies or drags.
+# The headless player of `shots/`, which the installed editor leaves out.
+egui_kittest = { workspace = true, optional = true }
+egui_system_font_provider = { workspace = true, optional = true }
+interprocess = { workspace = true }
+
+[features]
+default = ["network"]
+play = ["dep:egui_kittest", "dep:egui_system_font_provider"]
+network = ["dep:ureq", "webview"]
+webview = ["dep:wry", "dep:gtk", "dep:webkit2gtk", "dep:objc2-web-kit"]
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = { workspace = true }
+objc2-app-kit = { workspace = true }
+objc2-foundation = { workspace = true }
+objc2-core-foundation = { workspace = true }
+objc2-core-graphics = { workspace = true }
+objc2-image-io = { workspace = true }
+objc2-web-kit = { workspace = true, optional = true }
+block2 = { workspace = true }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+gtk = { workspace = true, optional = true }
+webkit2gtk = { workspace = true, optional = true }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_Storage_FileSystem"] }
+
+
+[dev-dependencies]
+editor-dissect = { workspace = true, features = ["testing"] }
+editor-ui = { workspace = true, features = ["testing"] }
+editor-work = { workspace = true, features = ["testing"] }

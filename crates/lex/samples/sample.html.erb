@@ -1,0 +1,32 @@
+<%# The page of an order, which Rails renders. %>
+<% content_for :title, "Order #{@order.number}" %>
+<div class="order" id="<%= dom_id(@order) %>">
+  <h1><%= @order.customer.name %></h1>
+  <%= form_with model: @order, local: true do |form| %>
+    <%= form.label :note, class: "label" %>
+    <%= form.text_area :note, rows: 3 %>
+    <%= form.submit "Save", data: { turbo_confirm: "Save the order?" } %>
+  <% end %>
+  <table>
+    <% @order.items.each_with_index do |item, index| -%>
+      <tr class="<%= index.even? ? "even" : "odd" %>">
+        <td><%= item.name %></td>
+        <td><%= number_to_currency(item.price, unit: "€") %></td>
+        <td><%== item.description_html %></td>
+      </tr>
+    <% end -%>
+  </table>
+  <% if @order.shipped? %>
+    <p>Shipped on <%= l(@order.shipped_at, format: :long) %>.</p>
+  <% elsif @order.items.empty?
+       # A multi-line tag.
+  %>
+    <p>Nothing to ship.</p>
+  <% else %>
+    <p><%= link_to "Track", track_order_path(@order), class: "button" %></p>
+  <% end %>
+  <p>A literal <%% tag.</p>
+</div>
+<script>
+  window.order = <%= raw @order.to_json %>;
+</script>

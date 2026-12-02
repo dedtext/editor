@@ -1,0 +1,101 @@
+{
+  "fill" : {
+    "linear-gradient" : [
+      "srgb:0.20400,0.21600,0.24300,1.00000",
+      "srgb:0.03900,0.03900,0.04700,1.00000"
+    ]
+  },
+  "groups" : [
+    {
+      "layers" : [
+        {
+          "glass" : false,
+          "image-name" : "paws.svg",
+          "name" : "paws"
+        }
+      ],
+      "name" : "Paws",
+      "shadow" : {
+        "kind" : "none",
+        "opacity" : 0.5
+      },
+      "specular" : false,
+      "translucency" : {
+        "enabled" : false,
+        "value" : 0
+      }
+    },
+    {
+      "layers" : [
+        {
+          "glass" : false,
+          "image-name" : "skull.svg",
+          "name" : "skull"
+        },
+        {
+          "glass" : false,
+          "image-name" : "spark.svg",
+          "name" : "spark"
+        },
+        {
+          "glass" : false,
+          "image-name" : "prompt.svg",
+          "name" : "prompt"
+        }
+      ],
+      "name" : "Skull",
+      "shadow" : {
+        "kind" : "none",
+        "opacity" : 0.5
+      },
+      "specular" : false,
+      "translucency" : {
+        "enabled" : false,
+        "value" : 0
+      }
+    },
+    {
+      "layers" : [
+        {
+          "glass" : false,
+          "image-name" : "ledge.svg",
+          "name" : "ledge"
+        }
+      ],
+      "name" : "Ledge",
+      "shadow" : {
+        "kind" : "none",
+        "opacity" : 0.5
+      },
+      "specular" : false,
+      "translucency" : {
+        "enabled" : false,
+        "value" : 0
+      }
+    },
+    {
+      "layers" : [
+        {
+          "glass" : false,
+          "image-name" : "sheet.svg",
+          "name" : "sheet"
+        }
+      ],
+      "name" : "Sheet",
+      "shadow" : {
+        "kind" : "none",
+        "opacity" : 0.5
+      },
+      "specular" : false,
+      "translucency" : {
+        "enabled" : false,
+        "value" : 0
+      }
+    }
+  ],
+  "supported-platforms" : {
+    "squares" : [
+      "macOS"
+    ]
+  }
+}

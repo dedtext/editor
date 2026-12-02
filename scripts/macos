@@ -1,0 +1,171 @@
+#!/bin/sh
+# macos install|dist
+#
+# Wraps the editor in Ded.app, a macOS bundle that the Dock, the app switcher and Spotlight show as Ded.
+#
+# `install` builds with the release profile, puts the bundle in ~/Applications and links the command `ded` to the
+# executable inside. Its identifier ends in `.local`, so that macOS keeps its permissions apart from a published Ded.
+#
+# `dist` builds with the dist profile and zips the bundle in target/dist.
+#
+# The key that signed the last bundle signs the next one. A key that codesign may use without a prompt comes after it.
+# DED_SIGN names another key by its name or hash. The bundle has an ad hoc signature where the key cannot sign it.
+set -eu
+usage() { echo "usage: macos install|dist" >&2; exit 2; }
+[ $# -eq 1 ] || usage
+root=$(cd "$(dirname "$0")/.." && pwd)
+case $1 in
+  install) profile=release id=org.dedtext.editor.local folder=$HOME/Applications keys="Developer ID Application|Apple Development" ;;
+  dist) profile=dist id=org.dedtext.editor folder='' keys="Developer ID Application" ;;
+  *) usage ;;
+esac
+cd "$root"
+metadata=$(cargo metadata --format-version 1 --no-deps)
+read_metadata() { printf '%s' "$metadata" | python3 -I -c "import json, sys; m = json.load(sys.stdin); print($1)"; }
+version=$(read_metadata 'next(p["version"] for p in m["packages"] if p["name"] == "editor")')
+built=$(read_metadata 'm["target_directory"]')/$profile
+folder=${folder:-$built}
+app=$folder/Ded.app
+
+if [ -e "$app" ]; then
+  owner=$(plutil -extract CFBundleIdentifier raw "$app/Contents/Info.plist" 2>/dev/null || true)
+  case $owner in
+    org.dedtext.editor | org.dedtext.editor.local) ;;
+    *) echo "macos: $app is another app, so it was not replaced" >&2; exit 1 ;;
+  esac
+fi
+
+cargo build --locked --profile "$profile" -p editor
+
+# The bundle is finished in a folder beside its destination, so that a rename puts it in place whole.
+mkdir -p "$folder"
+work=$(mktemp -d "$folder/.ded.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+new=$work/Ded.app
+mkdir -p "$new/Contents/MacOS" "$new/Contents/Resources"
+cp "$built/ded" "$new/Contents/MacOS/ded"
+icons=$work/ded.iconset
+mkdir "$icons"
+for size in 16 32 128 256 512; do
+  sips -z $size $size crates/editor/icon/editor.png --out "$icons/icon_${size}x${size}.png" >/dev/null
+  [ $size -eq 512 ] && continue
+  double=$((size * 2))
+  sips -z $double $double crates/editor/icon/editor.png --out "$icons/icon_${size}x${size}@2x.png" >/dev/null
+done
+iconutil -c icns "$icons" -o "$new/Contents/Resources/ded.icns"
+
+# macOS 26 draws an icon without an asset catalog inside a gray tile. Only Xcode's actool builds a catalog, and it takes
+# many seconds, so the catalog is kept until the icon changes. The icon above shows where there is no catalog.
+catalog=$built/icon/Assets.car source=crates/editor/icon/Editor.icon
+if [ ! -e "$catalog" ] || [ -n "$(find "$source" -newer "$catalog")" ]; then
+  rm -f "$catalog"
+  mkdir -p "$built/icon" "$work/icon"
+  if xcrun actool "$source" --compile "$work/icon" --app-icon Editor --platform macosx \
+    --minimum-deployment-target 11.0 --output-partial-info-plist "$work/icon.plist" >/dev/null 2>&1 &&
+    [ -e "$work/icon/Assets.car" ]; then
+    mv "$work/icon/Assets.car" "$catalog"
+  fi
+fi
+[ ! -e "$catalog" ] || cp "$catalog" "$new/Contents/Resources/Assets.car"
+
+cat > "$new/Contents/Info.plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleName</key><string>Ded</string>
+  <key>CFBundleDisplayName</key><string>Ded</string>
+  <key>CFBundleExecutable</key><string>ded</string>
+  <key>CFBundleIdentifier</key><string>$id</string>
+  <key>CFBundleIconFile</key><string>ded</string>
+  <key>CFBundleIconName</key><string>Editor</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleShortVersionString</key><string>$version</string>
+  <key>CFBundleVersion</key><string>$version</string>
+  <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+  <key>NSHighResolutionCapable</key><true/>
+  <key>CFBundleDocumentTypes</key>
+  <array>
+    <dict>
+      <key>CFBundleTypeName</key><string>Any file or folder</string>
+      <key>CFBundleTypeRole</key><string>Editor</string>
+      <key>LSHandlerRank</key><string>Alternate</string>
+      <key>LSItemContentTypes</key><array><string>public.item</string></array>
+    </dict>
+  </array>
+</dict>
+</plist>
+PLIST
+plutil -lint "$new/Contents/Info.plist" >/dev/null
+
+# Prints the hash of each key that codesign may use without a prompt, which has the partition `apple:` in its access list.
+# Reading the lists never prompts, but it takes many seconds.
+quiet_keys() {
+  { security find-certificate -a -Z; security dump-keychain -a; } 2>/dev/null | LC_ALL=C awk '
+    /^SHA-1 hash: / { certificate = $3 }
+    /"hpky"<blob>=0x/ { sub(/.*=0x/, ""); if (certificate) certificates[$1] = certificate; certificate = "" }
+    /^ *0x00000006 <blob>=/ { sub(/.*=(0x)?/, ""); key = $1 }
+    /^ *authorizations / { partitions = /partition_id/ }
+    /^ *description: / && partitions && /[ ,]apple:(,|$)/ && key in certificates { print certificates[key] }
+  '
+}
+
+# macOS ties a permission to the key's name, so the key that signed the last bundle comes first.
+# The locale is fixed so that the order of the others does not differ between terminals.
+key=${DED_SIGN:-}
+if [ -z "$key" ]; then
+  signer=$(codesign -dvv "$app" 2>&1 | sed -n 's/^Authority=//p' | head -1)
+  found=$(security find-identity -v -p codesigning 2>/dev/null |
+    sed -nE "s/^ *[0-9]+\) ([0-9A-F]{40}) \"(($keys): .*)\"$/\2	\1/p" | LC_ALL=C sort -r)
+  key=$(printf '%s\n' "$found" | signer=$signer LC_ALL=C awk -F '\t' '$1 == ENVIRON["signer"] { print $2; exit }')
+  if [ -z "$key" ] && [ -n "$found" ]; then
+    hashes=$(printf '%s\n' "$found" | cut -f2)
+    [ "$(printf '%s\n' "$hashes" | wc -l)" -eq 1 ] || key=$(printf '%s\n' "$hashes" | grep -Fx "$(quiet_keys)" | head -1)
+    if [ -z "$key" ]; then
+      key=$(printf '%s\n' "$hashes" | head -1)
+      echo "macos: if macOS asks to use your signing key, enter your password and choose Always Allow"
+    fi
+  fi
+fi
+problem=
+if [ -z "$key" ]; then
+  problem=missing
+elif ! refusal=$(codesign --force --timestamp=none --sign "$key" "$new" 2>&1); then
+  problem=refused
+fi
+[ -z "$problem" ] || codesign --force --sign - "$new" 2>/dev/null
+
+[ ! -e "$app" ] || mv "$app" "$work/old.app"
+mv "$new" "$app"
+
+if [ "$1" = dist ]; then
+  zip=$folder/Ded-$version-$(uname -m).zip
+  ditto -c -k --keepParent "$app" "$zip"
+  echo "macos: built $zip"
+  [ -z "$problem" ] || echo "macos: the app is not signed with a Developer ID, so other Macs block it at first" >&2
+  exit 0
+fi
+
+bin=${CARGO_HOME:-$HOME/.cargo}/bin
+mkdir -p "$bin"
+ln -s "$app/Contents/MacOS/ded" "$work/ded"
+mv -f "$work/ded" "$bin/ded"
+echo "macos: installed $app and linked $bin/ded to it"
+
+[ -n "$problem" ] || exit 0
+[ ! -t 2 ] || printf '\033[33m' >&2
+{
+  echo
+  echo "WARNING: Ded.app is installed and works, but it is not signed with a key."
+  echo "macOS may forget the app's permissions after each install."
+  if [ "$problem" = missing ]; then
+    echo "To fix this, add an Apple account in Xcode > Settings > Accounts."
+    echo "Then choose Manage Certificates > + > Apple Development, and run \`make install\` again."
+  else
+    printf '%s\n' "$refusal" | sed "s|$work/||; s/^/  /"
+    echo "To fix this, run \`make install\` again. Choose Always Allow when macOS asks to use the key."
+    echo "If macOS does not ask, as over SSH, run \`security unlock-keychain\` first."
+    echo "To use another key from \`security find-identity -v -p codesigning\`, set DED_SIGN to its name."
+  fi
+} >&2
+[ ! -t 2 ] || printf '\033[0m' >&2

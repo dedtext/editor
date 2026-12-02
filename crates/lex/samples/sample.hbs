@@ -1,0 +1,44 @@
+{{!-- The layout of an order's page, which the server renders with Handlebars. --}}
+<!DOCTYPE html>
+<html lang="{{locale}}">
+  <head>
+    <meta charset="utf-8">
+    <title>{{title}} · {{site.name}}</title>
+    {{> head-assets theme=theme}}
+    <style>
+      .total { color: #0b6; font-weight: 600; }
+    </style>
+  </head>
+  <body class="{{#if dark}}dark{{else}}light{{/if}}">
+    {{! A banner for a signed-in customer }}
+    {{#with customer}}
+      <p class="greeting">Hello, {{firstName}} {{lastName}}!</p>
+    {{/with}}
+    <table>
+      {{#each items as |item index|}}
+        <tr data-row="{{@index}}">
+          <td>{{index}}</td>
+          <td>{{item.name}}</td>
+          <td class="total">{{format-price item.price currency="EUR"}}</td>
+          {{#unless item.inStock}}<td>{{t "order.backordered"}}</td>{{/unless}}
+        </tr>
+      {{else}}
+        <tr><td colspan="3">{{t "order.empty"}}</td></tr>
+      {{/each}}
+    </table>
+    <p>{{{markdown notes}}}</p>
+    {{#if (gt items.length 10)}}
+      {{> pager page=page total=(count items)}}
+    {{else if showAll}}
+      <a href="/orders/{{../order.id}}">{{lookup labels "all"}}</a>
+    {{/if}}
+    {{{{raw}}}}
+      {{this is shown as it is}}
+    {{{{/raw}}}}
+    \{{escaped}}
+    <script>
+      const order = { id: "{{order.id}}", items: {{json items}} };
+      console.log(`order ${order.id}`);
+    </script>
+  </body>
+</html>

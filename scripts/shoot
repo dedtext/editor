@@ -1,0 +1,26 @@
+#!/bin/sh
+# shoot NAME
+#
+# Plays the script shots/NAME.play.ded through the editor headlessly in the light and the dark theme at once, and saves the
+# shots under tmp/shots/NAME/<theme>/ at the checkout's root, each with a shots.md of captions.
+set -eu
+[ $# -eq 1 ] || { echo "usage: shoot NAME, where NAME is a script of shots/" >&2; exit 2; }
+name=$1
+root=$(cd "$(dirname "$0")/.." && pwd)
+script=$root/shots/$name.play.ded out=$root/tmp/shots/$name
+[ -f "$script" ] || { echo "shoot: there is no script $script" >&2; exit 2; }
+(cd "$root" && cargo build --quiet -p editor --features play)
+rm -rf "$out"
+started=$(date +%s) pids=''
+for theme in light dark; do
+  "$root/target/debug/ded" --play "$script" --theme "$theme" --out "$out/$theme" &
+  pids="$pids$! "
+done
+failed=0
+for theme in light dark; do
+  pid=${pids%% *} pids=${pids#* }
+  if wait "$pid"; then verdict=played; else verdict=failed failed=1; fi
+  echo "shoot: $theme $verdict, its shots in $out/$theme"
+done
+echo "shoot: $name took $(($(date +%s) - started)) s"
+exit $failed

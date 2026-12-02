@@ -1,0 +1,10 @@
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+allow-panic-in-tests = true
+
+# A path becomes text only as a `FilePath`, which separates its parts with `/` on every platform.
+disallowed-methods = [
+    { path = "std::path::Path::to_string_lossy", reason = "make a `FilePath`, or name why the platform's own text is needed" },
+    { path = "std::path::Path::display", reason = "make a `FilePath`, or name why the platform's own text is needed" },
+    { path = "std::path::Path::to_str", reason = "make a `FilePath`, or name why the platform's own text is needed" },
+]

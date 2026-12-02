@@ -1,0 +1,23 @@
+# Written by hand after the escapes that tmux sends to the terminal that runs it.
+# A line that starts with # is a comment, and each line break of the file is dropped.
+# The escapes \e, \a, \r, \n and \\ stand for ESC, BEL, CR, LF and a backslash.
+#
+\e[?1049h\e[H\e[2J
+# The status line sits on the last row, outside the scrolling region.
+\e[24;1H\e[30m\e[42m[0] 0:sh*                                                      "host" 12:00\e[0m
+\e[1;23r\e[H
+$ seq 30\r\n
+1\r\n2\r\n3\r\n4\r\n5\r\n6\r\n7\r\n8\r\n9\r\n10\r\n
+11\r\n12\r\n13\r\n14\r\n15\r\n16\r\n17\r\n18\r\n19\r\n20\r\n
+21\r\n22\r\n23\r\n24\r\n25\r\n26\r\n27\r\n28\r\n29\r\n30\r\n
+$
+# A pane of the window moves a block of lines with insert and delete inside a narrower region.
+\e[5;10r
+\e[?6h
+\e[1;1H\e[2L
+first inserted\r\n
+second inserted
+\e[6;1H\e[M
+\e[?6l
+\e[1;23r
+\e[23;3H

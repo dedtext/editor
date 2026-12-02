@@ -1,0 +1,22 @@
+2026-12-17T09:30:00.123Z INFO  [worker-3] GET /api/v1/items/42 status=200 latency=12ms bytes=4KiB
+2026-12-17 09:30:00,457 - app.store - WARNING - retrying in 1.5s (attempt 2/5)
+2026-12-17 09:30:02-08 host installd[42913]: PackageKit: Bundle com.example.kit is nested and will not be checked
+Dec 17 09:30:04 host sshd[812]: Failed password for invalid user admin from 10.0.0.7 port 51022 ssh2
+Thu Dec 17 09:30:04.890 [radio]/454 @[156822.475234] (process.m:1756) queue:'com.example.q'/tid[0x3946beb] took 0.000426
+[Thu Dec 17 09:30:05.120394 2026] [core:error] [pid 1204:tid 1399] [client 10.0.0.7:40022] File does not exist: /srv/www
+2026/12/17 09:30:06 [error] 31#31: *7 open() "/usr/share/nginx/html/a.ico" failed (2: No such file or directory)
+10.0.0.7 - - [17/Dec/2026:09:30:07 +0000] "GET /index.html HTTP/1.1" 200 5124 "-" "Mozilla/5.0 (X11; Linux x86_64)"
+2001:db8::42 - - [17/Dec/2026:09:30:07 +0000] "GET / HTTP/2" 200 5124
+2026-12-17 09:30:08.004 WARN  [fe80::1%en0]:443 is slow, so trying 10.0.0.0/8 via ::1 (a4:83:e7:01:22:33)
+2026-12-17 09:30:08.010 ERROR no route to /10.0.0.9:8080 after 3 tries in 250ms
+time="2026-12-17T09:30:08Z" level=info msg="Listening on \"tcp\"" addr=127.0.0.1:8080
+{"level":"error","time":1797499809,"pid":1412,"msg":"connect failed","err":{"code":"ECONNREFUSED","port":5432}}
+0 verbose cli /usr/local/bin/node /usr/local/bin/npm
+14 http fetch GET 200 https://registry.npmjs.org/left-pad 41ms (cache hit)
+src/main.c:12:5: warning: unused variable 'count' [-Wunused-variable]
+1 warning generated.
+[GIN] 2026/12/17 - 09:30:09 | 200 |  1.204ms |  10.0.0.7 | POST     "/v1/items"
+Traceback (most recent call last):
+  File "/srv/app/store.py", line 88, in load
+    raise ValueError(f"can't read {path}")
+ValueError: can't read the warning file, see the error above for info

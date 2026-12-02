@@ -1,0 +1,32 @@
+# A unit that runs a web server, with the forms that systemd, Git and desktop entries write.
+[Unit]
+Description=Web server for %i
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=notify
+User=www-data
+Environment="PORT=8080" HOME=/srv/%i
+ExecStart=/usr/bin/server --port ${PORT} \
+    --root $HOME/public \
+    --verbose
+Restart=on-failure
+RestartSec=5s
+TimeoutStopSec=30
+NoNewPrivileges=yes
+; A comment after a semicolon.
+
+[Install]
+WantedBy=multi-user.target
+
+[remote "origin"]
+	url = git@example.com:team/repo.git
+	fetch = +refs/heads/*:refs/remotes/origin/*
+[core]
+	bare
+	filemode = false
+
+[Desktop Entry]
+Name[de]=Netzwerk
+Exec=server %U

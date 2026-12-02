@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Player</title>
+<style>
+  :root { color-scheme: light dark; --ground: Canvas; --text: CanvasText; --accent: AccentColor; }
+  html, body { margin: 0; height: 100%; background: var(--ground); color: var(--text); }
+  body { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; overflow: hidden; }
+  video { display: block; max-width: 100%; max-height: 100%; outline: none; }
+  audio { width: min(640px, calc(100% - 48px)); outline: none; }
+  #wave { display: none; }
+  /* A sound's waveform takes the height that its controls leave in a small window. In a large window the waveform
+     and its controls stop growing and stay together in the middle, where the eye already is. */
+  body.audio { box-sizing: border-box; padding: 12px 16px; gap: 8px; }
+  body.audio audio { width: min(100%, 720px); flex: none; }
+  body.audio #wave {
+    display: block; flex: 1 1 0; min-height: 0; max-height: 160px; width: min(100%, 720px); cursor: pointer;
+  }
+  #note { position: absolute; bottom: 16px; font: 13px system-ui, sans-serif; opacity: 0.6; }
+</style>
+</head>
+<body>
+<canvas id="wave"></canvas>
+<script>
+  // Plays the file of the address's `file` in a native player of its `kind`. A file that the platform cannot play
+  // before its metadata loads asks the editor to show its bytes, and one that stops after it started says so here.
+  const params = new URLSearchParams(location.search);
+  const kind = params.get("kind") === "audio" ? "audio" : "video";
+  const media = document.createElement(kind);
+  const post = (message) => window.ipc?.postMessage(message);
+  let started = false;
+
+  // The most bytes of an audio file that the page decodes to draw its waveform.
+  const WAVE_BYTES = 64 << 20;
+  const wave = document.getElementById("wave");
+  // The loudest and quietest sample of each column of the waveform, once decoded.
+  let peaks = null;
+
+  function unplayable() {
+    if (!started) return post("unplayable");
+    const note = document.getElementById("note") || document.body.appendChild(document.createElement("div"));
+    note.id = "note";
+    note.textContent = "The file stopped playing.";
+  }
+
+  window.dedApply = () => {
+    const look = window.dedLook;
+    if (!look) return;
+    const root = document.documentElement.style;
+    root.colorScheme = look.scheme;
+    root.setProperty("--ground", look.ground);
+    root.setProperty("--text", look.text);
+    root.setProperty("--accent", look.accent);
+    root.accentColor = look.accent;
+    draw();
+  };
+
+  // Reads the samples of the whole file and keeps the peaks of each of `columns` columns, across its channels.
+  async function decode(columns) {
+    const head = await fetch(media.src, { headers: { Range: "bytes=0-0" } });
+    const total = Number((head.headers.get("Content-Range") || "").split("/")[1]);
+    if (!(total > 0 && total <= WAVE_BYTES)) return null;
+    const bytes = await (await fetch(media.src)).arrayBuffer();
+    const context = new (window.AudioContext || window.webkitAudioContext)();
+    try {
+      const audio = await context.decodeAudioData(bytes);
+      const channels = [...Array(audio.numberOfChannels).keys()].map((c) => audio.getChannelData(c));
+      const step = Math.max(1, Math.floor(audio.length / columns));
+      const result = new Float32Array(columns * 2);
+      for (let column = 0; column < columns; column++) {
+        let low = 0, high = 0;
+        const end = Math.min(audio.length, (column + 1) * step);
+        for (const samples of channels) {
+          for (let i = column * step; i < end; i++) {
+            const sample = samples[i];
+            if (sample < low) low = sample;
+            if (sample > high) high = sample;
+          }
+        }
+        result[column * 2] = low;
+        result[column * 2 + 1] = high;
+      }
+      // The loudest sample reaches near the edge of the waveform, so that a quiet sound still fills its height.
+      const loudest = result.reduce((most, sample) => Math.max(most, Math.abs(sample)), 0);
+      return loudest > 1e-4 ? result.map((sample) => sample * 0.95 / loudest) : result;
+    } finally {
+      context.close();
+    }
+  }
+
+  // Draws the waveform, with the part already played in the accent color, or a quiet line until it is decoded.
+  function draw() {
+    if (kind !== "audio") return;
+    const ratio = window.devicePixelRatio || 1;
+    const width = Math.round(wave.clientWidth * ratio);
+    const height = Math.round(wave.clientHeight * ratio);
+    if (wave.width !== width || wave.height !== height) Object.assign(wave, { width, height });
+    const style = getComputedStyle(document.documentElement);
+    const g = wave.getContext("2d");
+    g.clearRect(0, 0, width, height);
+    if (!peaks) {
+      g.fillStyle = style.getPropertyValue("--text").trim();
+      g.globalAlpha = 0.35;
+      g.fillRect(0, Math.round(height / 2), width, Math.max(1, Math.round(ratio)));
+      return;
+    }
+    const columns = peaks.length / 2;
+    const played = media.duration ? media.currentTime / media.duration : 0;
+    const bar = width / columns;
+    for (let column = 0; column < columns; column++) {
+      const low = peaks[column * 2], high = peaks[column * 2 + 1];
+      const top = (1 - high) * height / 2;
+      const span = Math.max(ratio, (high - low) * height / 2);
+      const done = (column + 0.5) / columns <= played;
+      g.fillStyle = style.getPropertyValue(done ? "--accent" : "--text").trim();
+      g.globalAlpha = done ? 1 : 0.35;
+      g.fillRect(column * bar, top, Math.max(ratio, bar - ratio), span);
+    }
+  }
+
+  function follow() {
+    draw();
+    if (!media.paused) requestAnimationFrame(follow);
+  }
+
+  // A video of a known size takes the shape that it plays at before it loads, so the page does not move.
+  const width = Number(params.get("width")), height = Number(params.get("height"));
+  if (kind === "video" && width > 0 && height > 0) {
+    media.style.aspectRatio = `${width} / ${height}`;
+    media.style.width = `min(${width}px, 100vw, calc(100vh * ${width} / ${height}))`;
+  }
+  media.controls = true;
+  media.preload = "metadata";
+  media.addEventListener("loadedmetadata", () => { started = true; });
+  media.addEventListener("error", unplayable);
+  if (media.canPlayType(params.get("type") || "") === "") {
+    post("unplayable");
+  } else {
+    media.src = params.get("file");
+    document.body.appendChild(media);
+    if (kind === "audio") {
+      document.body.classList.add("audio");
+      decode(320).then((found) => {
+        if (!found) return;
+        peaks = found;
+        draw();
+      }, () => {});
+      media.addEventListener("play", follow);
+      media.addEventListener("seeked", draw);
+      media.addEventListener("timeupdate", draw);
+      window.addEventListener("resize", draw);
+      wave.addEventListener("click", (event) => {
+        if (!media.duration) return;
+        media.currentTime = media.duration * event.offsetX / wave.clientWidth;
+      });
+    }
+  }
+  window.dedApply();
+</script>
+</body>
+</html>

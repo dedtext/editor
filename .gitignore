@@ -1,0 +1,7 @@
+/.agents
+/.claude
+/shots/scratch
+/target
+/tmp
+__pycache__/
+.DS_Store

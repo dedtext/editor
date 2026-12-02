@@ -1,0 +1,6 @@
+# A TeX file built into its drawer, where the equation under the align* sits on the drawer's edge.
+size 1100 600
+open fines.tex
+at 1056 16
+wait 4s
+shot built "The drawer of the build covers the equation that reaches below the view"

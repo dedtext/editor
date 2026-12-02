@@ -1,0 +1,3 @@
+# A Java file colored by its lexer, with annotations, a record and constants in capitals.
+open Inventory.java
+shot java "A Java file colored by its lexer"

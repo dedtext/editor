@@ -1,0 +1,39 @@
+#!/bin/sh
+# bench [CASE]
+#
+# Runs the cases of `crates/editor/src/measure.rs` that `make bench` measures in release and `make bench-dist` in dist.
+# Each case's doc there says what it measures.
+#
+# Without a case it builds the harness once, copies it to `target/bench/measure` (stable path per build) and runs each case.
+# `PROFILE` names the cargo profile that builds the harness, which is `release` when it is unset.
+# With a case it runs that case alone in the harness and prints only its numbers.
+set -e
+
+# The folders' cases write their files first, which takes a few seconds for these and a minute for those of a million.
+cases="rust_200 commands rust_100k lean_100k minjs_5mb json_deep_10k json_20mb nb_100k nbmd_100k md_20k wraps_400 longhtml_2mb longjs_2mb longjson_2mb mdlinks_3k paper_5k csv_20mb jsonl_20mb minjs_20mb minjson_20mb ignored_folders_20k ignored_100k tracked_100k search_10k search_100k startup_venv startup_notebook output_100k output_1m run_print_1m run_cells_200 output_images_200 run_images_200 term_plain_10mb term_sgr_10mb term_tui_1k term_images_200 term_image_4k append_log_20mb append_jsonl_20mb tar_100k zip_40k gif_900 mp4_10k"
+measure=target/bench/measure
+cd "$(dirname "$0")/.."
+
+if [ $# -gt 0 ]; then
+    out=$(env MEASURE="$1" MEASURE_WINDOW=1 "$measure" measure::measure --exact --ignored --nocapture \
+        --test-threads=1 </dev/null)
+    numbers=$(printf '%s\n' "$out" | sed -n "s/^$1	bench	//p")
+    if [ -z "$numbers" ]; then
+        printf '%s\n' "$out" >&2
+        echo "bench: $1 printed no numbers" >&2
+        exit 1
+    fi
+    printf '%s\n' "$numbers"
+    exit 0
+fi
+
+# Cargo sizes its own jobs, so it gets none of make's flags.
+unset MAKEFLAGS MFLAGS
+built=$(cargo test --profile "${PROFILE:-release}" -p editor --lib --no-run --message-format=json-render-diagnostics |
+    sed -n 's/.*"executable":"\([^"]*\)".*/\1/p' | tail -n 1)
+mkdir -p target/bench
+cp "$built" "$measure"
+for case in $cases; do
+    echo "$case"
+    scripts/bench "$case"
+done

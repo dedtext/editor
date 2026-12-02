@@ -1,0 +1,29 @@
+\documentclass{article}
+\usepackage{amsmath,amssymb,siunitx}
+\newcommand{\R}{\mathbb{R}}
+\newcommand{\abs}[1]{\left| #1 \right|}
+\DeclareMathOperator{\tr}{tr}
+
+\begin{document}
+\section{The rate}
+A member pays $r$ a day, capped at $c$, so the fine for $d$ days late is
+\[
+  f(d) = \min\left( r d,\; c \right)
+\]
+Summed over a member's loans, the total is bounded:
+\begin{align*}
+  F &= \sum_{i=1}^{n} f(d_i) \\
+    &\le n c
+\end{align*}
+The penalty matrix acts on $\R^2$ as
+\begin{equation}
+  P = \begin{pmatrix} 1 & \tfrac{1}{2} \\ 0 & 1 \end{pmatrix}, \qquad
+  \tr P = 2 \label{eq:penalty}
+\end{equation}
+and a lost copy costs
+\[
+  L = \begin{cases} p + 5 & \text{if } p < 50 \\ \tfrac{11}{10} p & \text{otherwise} \end{cases}
+\]
+with $\abs{x}$ for a refund. The fee is quoted with siunitx:
+\[ \SI{0.25}{\dollar\per\day} \]
+\end{document}

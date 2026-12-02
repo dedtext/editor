@@ -1,0 +1,9 @@
+# The toggle of a file's view, with the source on the left and the other view on the right.
+open notes.md
+shot markdown "A Markdown file in its source, with the source on the left of the toggle"
+# A click on the right half of the toggle.
+at 1074 16
+shot preview "The Markdown file in its preview after a click on the right half"
+open fruit.csv
+at 1074 16
+shot table "A CSV file in its table after a click on the right half"

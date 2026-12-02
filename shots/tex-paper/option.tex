@@ -1,0 +1,53 @@
+\documentclass[11pt]{article}
+\usepackage{amsmath,amssymb,amsthm}
+\newcommand{\R}{\mathbb{R}}
+\newcommand{\E}{\mathbb{E}}
+\newtheorem{theorem}{Theorem}
+
+\title{A Short Note on Pricing a Call}
+\author{A. Writer \and B. Reader}
+\date{December 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+We price a European call on a share whose price is lognormal, and show that the price
+falls out of one expectation under the risk-neutral measure.
+\end{abstract}
+
+\section{The model}
+A share's price $S_t$ follows a geometric Brownian motion with drift $\mu$ and volatility
+$\sigma > 0$, so that for $t \ge 0$
+\begin{equation}
+  S_t = S_0 \exp\left( \left(\mu - \tfrac{1}{2}\sigma^2\right) t + \sigma W_t \right). \label{eq:gbm}
+\end{equation}
+Here $W_t$ is a standard Brownian motion on $\R$.\footnote{On a filtered probability space that satisfies the usual conditions.}
+
+Under the risk-neutral measure the drift is the rate $r$, and the price of a claim is its
+discounted expectation. We write \emph{call} for the right, but not the duty, to buy.
+
+\subsection{Assumptions}
+\begin{itemize}
+  \item the rate $r$ is constant;
+  \item the share pays no dividend; and
+  \item trading is continuous, with no cost.
+\end{itemize}
+
+\section{The price}
+\begin{theorem}[Black--Scholes]
+The price of a call with strike $K$ and expiry $T$ is
+\[
+  C = S_0\,\Phi(d_1) - K e^{-rT}\,\Phi(d_2), \qquad
+  d_{1,2} = \frac{\ln(S_0/K) + (r \pm \sigma^2/2)T}{\sigma\sqrt{T}}.
+\]
+\end{theorem}
+
+\begin{proof}
+Take the expectation of $(S_T - K)^+$ with $S_T$ from \eqref{eq:gbm} and $\mu = r$, then
+split it at $S_T = K$.
+\end{proof}
+
+The price rises with $\sigma$, since a wider spread of $S_T$ adds more above $K$ than it
+takes below, where the payoff is zero.
+\end{document}

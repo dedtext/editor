@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>A sample page &amp; its parts</title>
+  <link rel="stylesheet" href="sample.css">
+  <style>
+    body { margin: 0; color: #222 } /* a comment
+       across lines */
+    .card:hover { transform: translateY(-2px) }
+  </style>
+</head>
+<body class="page
+             wide" data-id=42 hidden>
+  <!-- The header, which
+       a comment spans. -->
+  <header><h1 id="title">Hello, <em>world</em></h1></header>
+  <main>
+    <a href='/docs?q=1&amp;r=2' target=_blank>Docs</a><br/>
+    <img src="a.png" alt="An image">
+  </main>
+  <script type="module">
+    import { start } from "./app.js";
+    const items = [1, 2.5, 0x1f]; // numbers
+    for (const item of items) { console.log(`item ${item}`, "</div>"); }
+    start(document.querySelector("#title"));
+  </script>
+</body>
+</html>

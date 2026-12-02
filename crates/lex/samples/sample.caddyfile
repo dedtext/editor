@@ -1,0 +1,63 @@
+# Global options, which come before every site.
+{
+	email admin@example.com
+	admin off
+	servers {
+		protocols h1 h2 h3
+	}
+}
+
+(common) {
+	encode zstd gzip
+	header {
+		-Server
+		Strict-Transport-Security "max-age=31536000;"
+	}
+}
+
+example.com, www.example.com {
+	import common
+	root * /srv/www/{host}
+
+	@api path /api/*
+	@websocket {
+		header Connection *Upgrade*
+		header Upgrade websocket
+	}
+
+	handle @api {
+		reverse_proxy localhost:9000 {
+			lb_policy round_robin
+			health_uri /health
+			health_interval 10s
+		}
+	}
+
+	reverse_proxy @websocket 127.0.0.1:9001
+	redir /old /new 301
+
+	handle_path /static/* {
+		file_server
+	}
+
+	respond /hello "Hello, {http.request.remote.host}!" 200
+	respond /raw `a "raw" string`
+
+	respond /page <<HTML
+		<html>
+		  <body>{http.request.uri}</body>
+		</html>
+		HTML
+
+	log {
+		output file /var/log/caddy/access.log {
+			roll_size 10MiB
+		}
+		format json
+	}
+}
+
+{$DOMAIN:localhost}:8443 {
+	tls internal
+	respond "escaped \{not} a placeholder"
+}

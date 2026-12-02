@@ -1,0 +1,128 @@
+[workspace]
+members = ["crates/*"]
+resolver = "3"
+
+[workspace.package]
+version = "1.0.0"
+edition = "2024"
+rust-version = "1.100"
+license = "AGPL-3.0-or-later"
+
+[workspace.dependencies]
+editor-dissect = { path = "crates/dissect" }
+editor-lex = { path = "crates/lex" }
+editor-ui = { path = "crates/ui" }
+editor-work = { path = "crates/work" }
+
+# ── Core ─────────────────────────────
+anyhow = "1.0.104"
+interprocess = "2.4.11"
+clap = { version = "4.6.7", features = ["derive"] }
+libc = "0.2.191"
+dunce = "1.0.5"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = { version = "1.0.151", features = ["raw_value"] }
+toml = "1.2"
+url = "2"
+
+# ── UI ───────────────────────────────
+# `ui` brings its own fonts, so eframe leaves out `default_fonts`.
+eframe = { version = "0.38.1", default-features = false, features = ["accesskit", "clipboard", "links", "system_fonts", "wayland", "web_screen_reader", "wgpu", "x11"] }
+egui = "0.38.1"
+egui_kittest = { git = "https://github.com/dedtext/egui", branch = "editor/v1.0.0", features = ["eframe", "wgpu"] }
+egui_system_font_provider = "0.38.1"
+
+# ── Text Editing ─────────────────────
+ec4rs = { version = "1.2.0", default-features = false }
+ignore = "0.4.25"
+memchr = "2.8.3"
+notify = "8.2.1"
+pulldown-cmark = { version = "0.13.4", default-features = false }
+regex = "1.13.1"
+ropey = { version = "1.6.1", default-features = false, features = ["simd"] }
+
+# ── Terminal ─────────────────────
+# Each minor release of `avt` has broken its API, so an upgrade waits on the replay tests of the terminal.
+avt = "=0.21.0"
+vte = { version = "0.15", features = ["ansi"] }
+
+# ── Codecs ───────────────────────────
+# `image`, `arboard`, `resvg` and `skrifa` match the versions that eframe and egui link
+arboard = { version = "3.7", default-features = false, features = ["image-data"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp", "ico", "tiff"] }
+resvg = { version = "0.51", default-features = false, features = ["text", "system-fonts", "memmap-fonts", "raster-images"] }
+skrifa = { version = "0.50.0", default-features = false, features = ["std"] }
+tiny-skia = "0.12"
+svgtypes = "0.16"
+arrow-array = "60.0.0"
+arrow-cast = "60.0.0"
+arrow-schema = "60.0.0"
+parquet = { version = "60.0.0", default-features = false, features = ["arrow", "snap", "zstd", "lz4", "flate2", "flate2-rust_backend"] }
+base64 = "0.23"
+brotli-decompressor = { version = "5", default-features = false, features = ["std"] }
+flate2 = { version = "1.1.11", default-features = false, features = ["rust_backend"] }
+latex-rust = { version = "3.0.3", default-features = false, features = ["std", "png"] }
+mermaid-svg = "0.8"
+ureq = { version = "3", default-features = false, features = ["native-tls"] }
+
+# ── Webview ──────────────────────────
+wry = "0.58.2"
+raw-window-handle = "0.6.2"
+
+# ── Linux ────────────────────────────
+# matches the versions that wry links
+gtk = "0.19"
+webkit2gtk = "3.1"
+
+# ── Windows ──────────────────────────
+# matches the version that winit and wry link
+windows-sys = "0.61.2"
+
+# ── macOS ────────────────────────────
+# matches the versions that winit and wry link
+block2 = "0.6"
+objc2 = "0.6.5"
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "block2", "NSAccessibility", "NSApplication", "NSDockTile", "NSMenu", "NSMenuItem", "NSResponder", "NSEvent", "NSPasteboard", "NSPasteboardItem", "NSWindow", "NSView", "NSDragging", "NSDraggingItem", "NSDraggingSession", "NSImage", "NSImageView", "NSControl", "NSColor", "NSImageRep", "NSBitmapImageRep", "NSGraphics", "NSWorkspace", "NSRunningApplication", "libc", "NSGraphicsContext", "NSPanel", "NSSavePanel", "NSOpenPanel", "NSUserInterfaceItemIdentification", "objc2-core-graphics"] }
+objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["std", "CFData", "CFDictionary", "CFError", "CFArray", "CFNumber", "CFString", "CFCGTypes"] }
+objc2-core-graphics = { version = "0.3.2", default-features = false, features = ["std", "CGBitmapContext", "CGColorSpace", "CGContext", "CGImage", "CGWindow"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSString", "NSArray", "NSDictionary", "NSGeometry", "NSURL", "NSUserDefaults", "NSError", "NSLocale"] }
+objc2-image-io = { version = "0.3.2", default-features = false, features = ["std", "CGImageDestination", "CGImageProperties", "CGImageSource", "objc2-core-graphics"] }
+objc2-web-kit = { version = "0.3.2", default-features = false, features = ["std", "objc2-app-kit", "block2", "WKWebView", "WKSnapshotConfiguration"] }
+
+[profile.dev.package."*"]
+opt-level = 2
+debug = false
+debug-assertions = false
+overflow-checks = false
+
+# For fast local fork builds (e.g. "build your own")
+[profile.release] 
+strip = true
+lto = "thin"
+panic = "unwind"  # enable panic handling around dependencies (e.g. parquet)
+
+# For public distribution, where the extra performance and smaller binary is worth the long build
+[profile.dist]
+inherits = "release"
+lto = "fat"
+codegen-units = 1
+
+[workspace.lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+unreachable = "deny"
+todo = "deny"
+unimplemented = "deny"
+
+# The forks share resvg's font and raster crates.
+[patch.crates-io]
+latex-rust = { git = "https://github.com/dedtext/latex-rust", branch = "editor/v1.0.0" }
+ecolor = { git = "https://github.com/dedtext/egui", branch = "editor/v1.0.0" }
+eframe = { git = "https://github.com/dedtext/egui", branch = "editor/v1.0.0" }
+egui = { git = "https://github.com/dedtext/egui", branch = "editor/v1.0.0" }
+egui-wgpu = { git = "https://github.com/dedtext/egui", branch = "editor/v1.0.0" }
+egui-winit = { git = "https://github.com/dedtext/egui", branch = "editor/v1.0.0" }
+emath = { git = "https://github.com/dedtext/egui", branch = "editor/v1.0.0" }
+epaint = { git = "https://github.com/dedtext/egui", branch = "editor/v1.0.0" }
+egui_system_font_provider = { git = "https://github.com/dedtext/egui", branch = "editor/v1.0.0" }

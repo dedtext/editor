@@ -1,0 +1,8 @@
+# The display equations of a TeX file, typeset under their lines, with one that uses a package's command.
+size 1100 900
+open fines.tex
+shot equations "Each display equation typeset under its lines, and the error of siunitx's \SI in place of an image"
+# A click at the end of line 11 and a term typed there, which typesets the equation again.
+at 600 208
+type " + 1"
+shot typed "The equation typeset again as its line is typed in"

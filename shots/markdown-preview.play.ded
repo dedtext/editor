@@ -1,0 +1,29 @@
+# Sample Markdown files and notebooks in their preview, to look at how prose, headings and code are set.
+size 1100 900
+open readme.md
+# A click on the right half of the toggle.
+at 1074 16
+shot readme "A short README with a title, an indented block, a fenced block and two sections"
+open rules.md
+at 1074 16
+shot rules "A contributor's guide with nested lists, inline code, a numbered list and four heading levels"
+open slop.md
+at 1074 16
+shot slop "A dense plan written by an agent, long sentences in medium paragraphs"
+at 600 500 hover
+scroll 700
+shot slop-more "The plan further down, its bulleted phases and its risks"
+open guide.md
+at 1074 16
+shot guide "A guide with a blockquote, a Rust block, a Python block and headings down to the fourth level"
+at 600 500 hover
+scroll 700
+shot guide-more "The guide further down, its numbered steps and deepest headings"
+at 100 850 hover
+open rainfall.ipynb
+shot rainfall "A notebook of Markdown cells between code cells"
+open audit.ipynb
+shot audit "A notebook that an agent wrote, a dense summary and a numbered list of findings"
+open slop.md
+size 1700 900
+shot slop-wide "The dense plan in a wide window"

@@ -1,0 +1,19 @@
+[package]
+name = "editor-lex"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license = "MIT OR Apache-2.0"
+description = "Fast, low-memory syntax highlighting for very large files."
+
+[lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+unreachable = "deny"
+todo = "deny"
+unimplemented = "deny"
+
+[lib]
+name = "lex"
+doctest = false

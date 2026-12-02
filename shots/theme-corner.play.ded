@@ -1,0 +1,8 @@
+# The theme button at the window's bottom right corner, hovered so that its face shows.
+size 600 400
+at 580 390 hover
+wait 300ms
+at 565 387 hover
+wait 300ms
+at 566 387 hover
+shot hovered "The theme button's face follows the window's rounded corner"

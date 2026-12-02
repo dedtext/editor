@@ -1,0 +1,40 @@
+%YAML 1.2
+---
+# A workflow of jobs that build and test on every push.
+name: CI — build & test ☕
+on:
+  push:
+    branches: [main, "release/*"]
+  pull_request: {types: [opened, synchronize], draft: false}
+
+defaults: &defaults
+  runs-on: ubuntu-latest
+  timeout-minutes: 30
+  retries: 3
+  ratio: 0.75
+  threshold: -1.5e-3
+  hex: 0xFF
+  nothing: ~
+
+jobs:
+  test:
+    <<: *defaults
+    env:
+      RUST_LOG: 'debug, it''s on'
+      GREETING: "Grüß Gott\t— 欢迎"
+      ENABLED: true
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: |
+          cargo build --release
+          # this line is part of the script
+
+          cargo test --workspace
+      - name: Summary
+        run: >-
+          echo "folded text
+          joined into one line"
+      - !custom
+        tag: value
+...

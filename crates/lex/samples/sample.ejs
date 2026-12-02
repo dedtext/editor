@@ -1,0 +1,25 @@
+<%# The list of users, which Express renders with EJS. %>
+<!DOCTYPE html>
+<html>
+<head>
+  <title><%= title %></title>
+  <%- include('partials/head', { theme: theme }) %>
+</head>
+<body>
+  <% if (users.length > 0) { %>
+    <ul class="users">
+      <% users.forEach(function (user, i) { -%>
+        <li class="<%= i % 2 === 0 ? 'even' : 'odd' %>" data-id="<%= user.id %>">
+          <%= user.name %> &lt;<%= user.email %>&gt;
+          <% if (user.admin) { %><strong>admin</strong><% } %>
+        </li>
+      <% }) _%>
+    </ul>
+  <% } else { %>
+    <p>No users, as of <%= new Date().toLocaleDateString("en-GB") %>.</p>
+  <% } %>
+  <script>
+    const users = <%- JSON.stringify(users) %>;
+  </script>
+</body>
+</html>

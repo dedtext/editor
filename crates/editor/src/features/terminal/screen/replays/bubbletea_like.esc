@@ -1,0 +1,31 @@
+# Written by hand after the escapes that an app of Bubble Tea sends.
+# A line that starts with # is a comment, and each line break of the file is dropped.
+# The escapes \e, \a, \r, \n and \\ stand for ESC, BEL, CR, LF and a backslash.
+#
+$ shop\r\n
+# The app takes the alternate screen, hides the cursor and asks for the pointer.
+\e[?1049h\e[?25l\e[?2004h
+\e[?1000h\e[?1002h\e[?1006h
+\e]2;Groceries\a
+# Each frame starts at home and erases the rest of each line that it draws.
+\e[H\e[2J
+Pick what to buy at the market.\e[K\r\n
+\e[K\r\n
+\e[38;5;170m> [ ] Carrots\e[0m\e[K\r\n
+  [ ] Celery\e[K\r\n
+  [ ] Kohlrabi\e[K\r\n
+\e[K\r\n
+\e[38;5;241mPress q to quit.\e[0m\e[K
+# The pointer moves down, and the frame draws again from home.
+\e[H
+Pick what to buy at the market.\e[K\r\n
+\e[K\r\n
+  [ ] Carrots\e[K\r\n
+\e[38;5;170m> [x] Celery\e[0m\e[K\r\n
+  [ ] Kohlrabi\e[K\r\n
+\e[K\r\n
+\e[38;5;241mPress q to quit.\e[0m\e[K
+# On quit the app restores everything that it changed.
+\e[?1002l\e[?1000l\e[?1006l\e[?2004l
+\e[?25h\e[?1049l
+$

@@ -1,0 +1,588 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>PDF</title>
+<style>
+  html, body { margin: 0; background: #525659; }
+  #pages { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 12px; width: max-content; min-width: calc(100% - 24px); }
+  .page { position: relative; background: white; box-shadow: 0 1px 4px rgb(0 0 0 / 0.4); flex: none; }
+  .page canvas { display: block; width: 100%; height: 100%; }
+  /* The find's marks are a canvas of their own over the page's, which the find composites from the page's pixels. */
+  .page canvas.findMarks { position: absolute; inset: 0; pointer-events: none; }
+  /* The marks drawn over a page, which take the pointer from the text while marks are drawn. */
+  .page svg.marks { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 2; }
+  body.drawing .textLayer { pointer-events: none; }
+  body.drawing .page { cursor: crosshair; touch-action: none; }
+  body.drawing.selecting .page { cursor: default; }
+  #failure { color: #eee; font: 14px system-ui, sans-serif; padding: 24px; text-align: center; }
+  /* The rules of pdf.js's own text layer, flattened for a WebKit without nested CSS. */
+  .textLayer {
+    position: absolute; inset: 0; overflow: clip; opacity: 1; line-height: 1; text-align: initial;
+    letter-spacing: normal; word-spacing: normal; text-size-adjust: none; -webkit-text-size-adjust: none;
+    forced-color-adjust: none; transform-origin: 0 0; z-index: 0;
+    --min-font-size: 1;
+    --text-scale-factor: calc(var(--total-scale-factor) * var(--min-font-size));
+    --min-font-size-inv: calc(1 / var(--min-font-size));
+  }
+  .textLayer span, .textLayer br {
+    color: transparent; position: absolute; white-space: pre; cursor: text; transform-origin: 0% 0%;
+    user-select: text; -webkit-user-select: text;
+  }
+  .textLayer > :not(.markedContent), .textLayer .markedContent span:not(.markedContent) {
+    z-index: 1; --font-height: 0; font-size: calc(var(--text-scale-factor) * var(--font-height));
+    --scale-x: 1; --rotate: 0deg;
+    transform: rotate(var(--rotate)) scaleX(var(--scale-x)) scale(var(--min-font-size-inv));
+  }
+  .textLayer .markedContent { display: contents; }
+  .textLayer ::selection { background: rgb(0 0 255 / 0.25); color: transparent; }
+  .textLayer br::selection { background: transparent; }
+  .textLayer .endOfContent {
+    display: block; position: absolute; inset: 100% 0 0; z-index: 0; cursor: default; user-select: none;
+  }
+</style>
+</head>
+<body>
+<div id="pages"></div>
+<script type="module">
+  import * as pdfjs from "./pdf.min.mjs";
+
+  pdfjs.GlobalWorkerOptions.workerSrc = new URL("./pdf.worker.min.mjs", import.meta.url).href;
+  const file = new URLSearchParams(location.search).get("file");
+  const pages = document.getElementById("pages");
+  // A PDF's point is 1/72 inch and a CSS pixel 1/96, so a page at its actual size is this many pixels per point.
+  const ACTUAL = 96 / 72;
+  // The most device pixels in one page's canvas, past which the canvas is drawn smaller and stretched.
+  const MAX_PIXELS = 16 * 1024 * 1024;
+
+  let pdf = null;
+  let sizes = [];
+  let proxies = [];
+  let observer = null;
+  let generation = 0;
+
+  function fail(why) {
+    pages.replaceChildren(Object.assign(document.createElement("div"), { id: "failure", textContent: why }));
+  }
+
+  function view() {
+    return window.dedView || { scale: "auto", turns: {} };
+  }
+
+  // Finds the degrees that the page at `index` is turned clockwise past the turn that the file gives it.
+  function turned(index) {
+    return ((view().turns || {})[index] || 0) * 90;
+  }
+
+  // Finds the CSS pixels per point of a page whose turned width is `width` points.
+  function scaleFor(width) {
+    const { scale } = view();
+    const room = document.documentElement.clientWidth - 24;
+    if (scale === "fit") return room / width;
+    if (scale === "auto") return Math.min(room / width, ACTUAL * 1.5);
+    return ACTUAL * scale;
+  }
+
+  // The point of the window that the next layout keeps in place, where a pinch ended, and else the window's middle.
+  let anchor = null;
+
+  // Lays every page out at the view's scale and rotation, and keeps the place that was at the anchor.
+  function layout() {
+    if (!pdf) return;
+    generation += 1;
+    // The boxes are made anew, so the marks of the find wait for their pages to draw again.
+    marked.clear();
+    const focus = anchor ?? { x: innerWidth / 2, y: innerHeight / 2 };
+    anchor = null;
+    const [fx, fy] = [scrollX + focus.x, scrollY + focus.y];
+    const at = [...pages.children].find((box) => box.offsetTop + box.offsetHeight > fy);
+    const part = at ? (fy - at.offsetTop) / at.offsetHeight : 0;
+    const across = at ? (fx - at.offsetLeft) / at.offsetWidth : 0.5;
+    const index = at ? Number(at.dataset.index) : 0;
+    observer?.disconnect();
+    observer = new IntersectionObserver(seen, { rootMargin: "100% 100%" });
+    let first = null;
+    pages.replaceChildren(...sizes.map((size, index) => {
+      const upright = (size.rotate + turned(index)) % 180 === 0;
+      const shape = upright ? size : { width: size.height, height: size.width };
+      const scale = scaleFor(shape.width);
+      first ??= scale;
+      const box = document.createElement("div");
+      box.className = "page";
+      box.dataset.index = index;
+      box.style.width = `${shape.width * scale}px`;
+      box.style.height = `${shape.height * scale}px`;
+      observer.observe(box);
+      return box;
+    }));
+    const box = pages.children[index];
+    if (box) {
+      scrollTo(box.offsetLeft + across * box.offsetWidth - focus.x, box.offsetTop + part * box.offsetHeight - focus.y);
+    }
+    if (first) window.ipc?.postMessage(`scale ${first / ACTUAL}`);
+    window.dedPaintMarks();
+  }
+
+  // Draws the pages that come near the window, and frees the canvases of those that leave it.
+  function seen(entries) {
+    for (const entry of entries) {
+      const box = entry.target;
+      if (entry.isIntersecting && !box.dataset.drawn) {
+        box.dataset.drawn = "yes";
+        draw(box, generation).catch(() => delete box.dataset.drawn);
+      } else if (!entry.isIntersecting && box.dataset.drawn) {
+        delete box.dataset.drawn;
+        marked.delete(Number(box.dataset.index));
+        box.replaceChildren();
+      }
+    }
+  }
+
+  async function draw(box, drawn) {
+    const page = await pdf.getPage(Number(box.dataset.index) + 1);
+    if (drawn !== generation || !box.dataset.drawn) return;
+    const rotation = (page.rotate + turned(Number(box.dataset.index))) % 360;
+    const natural = page.getViewport({ scale: 1, rotation });
+    const scale = box.clientWidth / natural.width;
+    const viewport = page.getViewport({ scale, rotation });
+    const wanted = window.devicePixelRatio || 1;
+    const ratio = Math.min(wanted, Math.sqrt(MAX_PIXELS / (viewport.width * viewport.height)));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.floor(viewport.width * ratio);
+    canvas.height = Math.floor(viewport.height * ratio);
+    const text = document.createElement("div");
+    text.className = "textLayer";
+    text.style.setProperty("--total-scale-factor", scale);
+    box.replaceChildren(canvas, text);
+    paintMarks(box);
+    const transform = ratio === 1 ? null : [ratio, 0, 0, ratio, 0, 0];
+    await page.render({ canvas, canvasContext: canvas.getContext("2d"), viewport, transform }).promise;
+    await new pdfjs.TextLayer({ textContentSource: page.streamTextContent(), container: text, viewport }).render();
+    if (drawn !== generation || !box.dataset.drawn) return;
+    mark(Number(box.dataset.index));
+    paint();
+  }
+
+  async function read() {
+    pdf = await pdfjs.getDocument({
+      url: file,
+      isEvalSupported: false,
+      // The decoders of JPEG 2000, JBIG2 and fax images, and of ICC colors, are served next to pdf.js.
+      wasmUrl: new URL("./", import.meta.url).href,
+    }).promise;
+    for (let number = 1; number <= pdf.numPages; number++) {
+      const page = await pdf.getPage(number);
+      const { width, height } = page.getViewport({ scale: 1, rotation: 0 });
+      sizes.push({ width, height, rotate: page.rotate });
+      proxies.push(page);
+    }
+    window.dedApply();
+  }
+
+  // Finds the page whose middle is nearest the middle of the window.
+  function nearestBox() {
+    const middle = scrollY + innerHeight / 2;
+    const distance = (box) => Math.abs(box.offsetTop + box.offsetHeight / 2 - middle);
+    return [...pages.children].reduce((best, box) => (!best || distance(box) < distance(best) ? box : best), null);
+  }
+
+  // The find over every page's text, which pdf.js reads whether or not the page is drawn.
+  //
+  // A match is its page and its place among that page's matches. Only a drawn page has the text layer that marks it.
+  const FIND_LIMIT = 10000;
+  let texts = null;
+  let finds = [];
+  let current = -1;
+  let pattern = null;
+  let sought = "";
+  let revealing = false;
+  const marked = new Map();
+
+  // Reads the text of every page once, joined as the text layer joins it, with a line break where a line ends.
+  async function readTexts() {
+    if (texts) return texts;
+    const read = [];
+    for (let number = 1; number <= pdf.numPages; number++) {
+      const content = await (await pdf.getPage(number)).getTextContent();
+      read.push(content.items.map((item) => (item.str ?? "") + (item.hasEOL ? "\n" : "")).join(""));
+    }
+    return (texts = read);
+  }
+
+  // Marks the matches in the drawn text layer of the page at `index`.
+  function mark(index) {
+    const layer = pages.children[index]?.querySelector(".textLayer");
+    if (!pattern || !layer) return marked.delete(index);
+    const joined = window.dedText(layer);
+    marked.set(index, window.dedMatches(pattern, joined.text, FIND_LIMIT).map(([start, end]) => {
+      const range = document.createRange();
+      range.setStart(...window.dedLocate(joined, start));
+      range.setEnd(...window.dedLocate(joined, end));
+      return range;
+    }));
+  }
+
+  // Paints the marks of every drawn page, and scrolls to the current match once it is drawn after a find or a step.
+  //
+  // The page's glyphs are pixels of its canvas, so each mark copies those pixels into a canvas over the page and
+  // composites them there. Lighten turns black glyphs into the text's color, and multiply turns white paper into the
+  // ground's, as a code view colors a match.
+  let colors = null;
+  function paint() {
+    const at = finds[current];
+    for (const box of pages.children) {
+      box.querySelector("canvas.findMarks")?.remove();
+      const index = Number(box.dataset.index);
+      const ranges = marked.get(index);
+      const page = box.querySelector("canvas:not(.findMarks)");
+      if (!ranges?.length || !colors || !page) continue;
+      const marks = Object.assign(document.createElement("canvas"), { className: "findMarks" });
+      [marks.width, marks.height] = [page.width, page.height];
+      const context = marks.getContext("2d");
+      const origin = box.getBoundingClientRect();
+      const ratio = page.width / box.clientWidth;
+      ranges.forEach((range, place) => {
+        const isCurrent = at && at.page === index && at.place === place;
+        const text = isCurrent ? colors.currentText : colors.otherText;
+        const ground = isCurrent ? colors.currentGround : colors.otherGround;
+        for (const rect of range.getClientRects()) {
+          const x = Math.floor((rect.left - origin.left) * ratio);
+          const y = Math.floor((rect.top - origin.top) * ratio);
+          const width = Math.ceil(rect.width * ratio);
+          const height = Math.ceil(rect.height * ratio);
+          context.save();
+          context.beginPath();
+          context.rect(x, y, width, height);
+          context.clip();
+          context.globalCompositeOperation = "source-over";
+          context.drawImage(page, x, y, width, height, x, y, width, height);
+          context.globalCompositeOperation = "lighten";
+          context.fillStyle = text;
+          context.fillRect(x, y, width, height);
+          context.globalCompositeOperation = "multiply";
+          context.fillStyle = ground;
+          context.fillRect(x, y, width, height);
+          context.restore();
+        }
+      });
+      box.insertBefore(marks, box.querySelector(".textLayer"));
+    }
+    const range = at && marked.get(at.page)?.[at.place];
+    if (range && revealing) {
+      window.dedReveal(range);
+      revealing = false;
+    }
+  }
+
+  window.dedFind = async (find) => {
+    colors = find?.colors ?? colors;
+    if (!find || !find.query || !pdf) {
+      [pattern, finds, current, sought] = [null, [], -1, ""];
+      marked.clear();
+      paint();
+      return window.dedReport({ total: 0, current: null });
+    }
+    const key = JSON.stringify({ ...find, step: 0 });
+    if (find.step && key === sought && finds.length) {
+      current = (current + find.step + finds.length) % finds.length;
+    } else {
+      try {
+        pattern = window.dedPattern(find);
+      } catch {
+        [pattern, finds, current] = [null, [], -1];
+        marked.clear();
+        paint();
+        return window.dedReport({ total: 0, current: null, wrong: "Not a regular expression" });
+      }
+      sought = key;
+      if (!texts) window.dedReport({ total: 0, current: null, searching: true });
+      const read = await readTexts();
+      // A newer search started while the text was read, and that search answers instead.
+      if (sought !== key) return;
+      finds = [];
+      read.forEach((text, page) => {
+        window.dedMatches(pattern, text, FIND_LIMIT - finds.length).forEach((_, place) => finds.push({ page, place }));
+      });
+      const middle = Number(nearestBox()?.dataset.index ?? 0);
+      current = finds.findIndex((found) => found.page >= middle);
+      if (current < 0 && finds.length) current = 0;
+      marked.clear();
+      [...pages.children].forEach((_, index) => mark(index));
+    }
+    revealing = true;
+    const at = finds[current];
+    // A page that is not drawn yet comes into view, which draws it, and its drawing then reveals the match.
+    if (at && !marked.get(at.page)?.[at.place]) pages.children[at.page]?.scrollIntoView({ block: "center" });
+    paint();
+    window.dedReport({ total: finds.length, current: current >= 0 ? current : null });
+  };
+
+  // Zooms the pages under a pinch at once by a transform around the pinch, and lays them out sharp once it ends.
+  //
+  // The editor sets the zoom from the pinch's whole factor, which the layout then keeps around the same point.
+  let pinched = null;
+  window.dedPinch = (by, x, y, phase) => {
+    if (!pinched) {
+      const rect = pages.getBoundingClientRect();
+      pinched = { x, y, scale: 1 };
+      pages.style.transformOrigin = `${x - rect.left}px ${y - rect.top}px`;
+    }
+    pinched.scale *= by;
+    pages.style.transform = `scale(${pinched.scale})`;
+    if (phase !== "end") return;
+    pages.style.transform = "";
+    anchor = { x: pinched.x, y: pinched.y };
+    if (pinched.scale !== 1) window.ipc?.postMessage(`pinched ${pinched.scale}`);
+    pinched = null;
+  };
+
+  // The editor sets `window.dedView` and calls this whenever the zoom or the turns change.
+  let applied = null;
+  window.dedApply = () => {
+    const now = JSON.stringify(view());
+    if (now !== applied || !pdf) {
+      applied = pdf ? now : null;
+      layout();
+    }
+  };
+
+  // Turns the page nearest the window's middle by `step` quarter turns, and tells the editor the turns of every page.
+  window.dedRotate = (step) => {
+    const nearest = nearestBox();
+    if (!nearest || !nearest.dataset.index) return;
+    const turns = { ...(view().turns || {}) };
+    const index = nearest.dataset.index;
+    turns[index] = ((turns[index] || 0) + step + 4) % 4;
+    if (turns[index] === 0) delete turns[index];
+    window.dedView = { ...view(), turns };
+    window.dedApply();
+    window.ipc?.postMessage(`turns ${JSON.stringify(turns)}`);
+  };
+  // The marks that the editor draws over the pages, which it hands over as `window.dedMarks`.
+  //
+  // A mark is in its page's default user space, where the editor keeps it, and the viewer turns and scales it with the
+  // page. The editor decides what a press, a drag and a click do, so the viewer only reports them.
+  const SVG = "http://www.w3.org/2000/svg";
+  // The CSS pixels that the pointer moves before a press becomes a drag.
+  const DRAG_START = 3;
+  function marks() {
+    return window.dedMarks || { drawing: false, pages: {} };
+  }
+
+  // Finds the viewport of the page in `box`, which maps the page's default user space to the box's pixels.
+  function viewportOf(box) {
+    const index = Number(box.dataset.index);
+    const page = proxies[index];
+    if (!page) return null;
+    const rotation = (page.rotate + turned(index)) % 360;
+    const natural = page.getViewport({ scale: 1, rotation });
+    return page.getViewport({ scale: box.clientWidth / natural.width, rotation });
+  }
+
+  function element(name, attributes) {
+    const made = document.createElementNS(SVG, name);
+    for (const [key, value] of Object.entries(attributes)) made.setAttribute(key, value);
+    return made;
+  }
+
+  // Lists `points` of the page as the points of an SVG shape in the box's pixels.
+  function listed(points, viewport) {
+    const pairs = [];
+    for (let at = 0; at + 1 < points.length; at += 2) {
+      pairs.push(viewport.convertToViewportPoint(points[at], points[at + 1]).join(","));
+    }
+    return pairs.join(" ");
+  }
+
+  // Adds the lines of `mark` to `svg`. A line is as wide as the page scales it.
+  function addMark(svg, mark, viewport) {
+    const width = mark.width * viewport.scale;
+    const lined = !mark.stroke.endsWith("00") && width > 0;
+    for (const path of mark.paths) {
+      svg.append(element(path.closed ? "polygon" : "polyline", {
+        points: listed(path.points, viewport),
+        fill: path.filled && mark.fill ? mark.fill : "none",
+        stroke: lined ? mark.stroke : "none",
+        "stroke-width": width,
+        "stroke-linecap": path.closed ? "butt" : "round",
+        "stroke-linejoin": path.closed ? "miter" : "round",
+      }));
+    }
+  }
+
+  // Draws the marks, the selection and the stroke of the page in `box` over the page.
+  function paintMarks(box) {
+    box.querySelector("svg.marks")?.remove();
+    const index = Number(box.dataset.index);
+    const { pages: all, selection, stroke, style, look } = marks();
+    const own = all?.[index] ?? [];
+    const selected = selection?.page === index ? selection : null;
+    const live = gesture?.index === index && gesture.local;
+    const echoed = !live && stroke?.page === index ? stroke.mark : null;
+    if (!own.length && !selected && !live && !echoed) return;
+    const viewport = viewportOf(box);
+    if (!viewport) return;
+    const svg = element("svg", { class: "marks" });
+    own.forEach((mark) => addMark(svg, mark, viewport));
+    if (selected?.mark) addMark(svg, selected.mark, viewport);
+    if (live && style) {
+      addMark(svg, { paths: [{ points: live, closed: false, filled: false }], width: style.width, stroke: style.stroke }, viewport);
+    } else if (echoed) {
+      addMark(svg, echoed, viewport);
+    }
+    if (selected && look) {
+      if (selected.outline) {
+        const [x0, y0, x1, y1] = selected.outline;
+        const corners = [viewport.convertToViewportPoint(x0, y0), viewport.convertToViewportPoint(x1, y1)];
+        const [left, right] = [Math.min(corners[0][0], corners[1][0]) - 2, Math.max(corners[0][0], corners[1][0]) + 2];
+        const [top, bottom] = [Math.min(corners[0][1], corners[1][1]) - 2, Math.max(corners[0][1], corners[1][1]) + 2];
+        svg.append(element("rect", {
+          x: left, y: top, width: right - left, height: bottom - top, fill: "none", stroke: look.outline, "stroke-width": 1,
+        }));
+      }
+      for (let at = 0; at + 1 < selected.dots.length; at += 2) {
+        const [cx, cy] = viewport.convertToViewportPoint(selected.dots[at], selected.dots[at + 1]);
+        svg.append(element("circle", { cx, cy, r: look.radius, fill: look.dot, stroke: look.ring, "stroke-width": 1.5 }));
+      }
+    }
+    box.append(svg);
+  }
+
+  window.dedPaintMarks = () => {
+    document.body.classList.toggle("drawing", !!marks().drawing);
+    for (const box of pages.children) paintMarks(box);
+  };
+
+  // The press that the pointer made on a page while marks are drawn, or on the selected mark.
+  //
+  // A sketch's drag on a page without a selected mark always draws, so the viewer draws its stroke at once. Elsewhere
+  // the drag may move the selected mark or draw a shape, and the editor draws what the drag does.
+  let gesture = null;
+  // A press while marks are selected rather than drawn, which reports a click and leaves a drag to select text.
+  let probe = null;
+
+  // Whether the point (`x`, `y`) of the page at `index` is near a mark of the page, which a drag then selects and moves.
+  //
+  // The editor decides whether the press is on the mark, so a press near a mark never selects the page's text.
+  function nearMark(index, x, y, scale) {
+    const reach = 8 / scale;
+    const near = ([x0, y0, x1, y1]) => x >= x0 - reach && x <= x1 + reach && y >= y0 - reach && y <= y1 + reach;
+    const selection = marks().selection;
+    if (selection?.page === index && selection.bounds && near(selection.bounds)) return true;
+    return (marks().pages?.[index] ?? []).some((mark) => near(mark.bounds));
+  }
+
+  // ⌘ on macOS, or Ctrl elsewhere, makes a drawing tool select while it is down.
+  const MAC = navigator.platform.startsWith("Mac");
+  function commandKey(event) {
+    return MAC ? event.metaKey : event.ctrlKey;
+  }
+
+  function report(kind, event) {
+    const rect = gesture.box.getBoundingClientRect();
+    const [x, y] = gesture.viewport.convertToPdfPoint(event.clientX - rect.left, event.clientY - rect.top);
+    const pointer = {
+      kind,
+      page: gesture.index,
+      x,
+      y,
+      scale: gesture.viewport.scale,
+      shift: event.shiftKey,
+      alt: event.altKey,
+      command: commandKey(event),
+    };
+    window.ipc?.postMessage(`pointer ${JSON.stringify(pointer)}`);
+    return [x, y];
+  }
+
+  pages.addEventListener("pointerdown", (event) => {
+    const box = event.target instanceof Element && event.target.closest(".page");
+    if (!window.dedMarks || event.button !== 0 || !box) return;
+    const viewport = viewportOf(box);
+    if (!viewport) return;
+    const index = Number(box.dataset.index);
+    const rect = box.getBoundingClientRect();
+    const [x, y] = viewport.convertToPdfPoint(event.clientX - rect.left, event.clientY - rect.top);
+    const drawing = marks().drawing && !commandKey(event);
+    if (!drawing && !nearMark(index, x, y, viewport.scale)) {
+      probe = { box, index, viewport, from: event };
+      return;
+    }
+    event.preventDefault();
+    pages.setPointerCapture(event.pointerId);
+    gesture = { box, index: Number(box.dataset.index), viewport, from: event, moved: false, local: null };
+  });
+  pages.addEventListener("pointermove", (event) => {
+    if (!gesture) return;
+    if (!gesture.moved) {
+      if (Math.hypot(event.clientX - gesture.from.clientX, event.clientY - gesture.from.clientY) < DRAG_START) return;
+      gesture.moved = true;
+      const origin = report("press", gesture.from);
+      const sketching =
+        marks().tool === "sketch" && !commandKey(gesture.from) && marks().selection?.page !== gesture.index;
+      if (sketching) gesture.local = [...origin];
+    }
+    const point = report("drag", event);
+    if (gesture.local) {
+      gesture.local.push(...point);
+      paintMarks(gesture.box);
+    }
+  });
+  const release = (event) => {
+    if (probe) {
+      const still = Math.hypot(event.clientX - probe.from.clientX, event.clientY - probe.from.clientY) < DRAG_START;
+      if (still && event.type === "pointerup") {
+        gesture = probe;
+        report("click", event);
+        gesture = null;
+      }
+      probe = null;
+    }
+    if (!gesture) return;
+    report(gesture.moved ? "release" : "click", event);
+    const box = gesture.box;
+    gesture = null;
+    paintMarks(box);
+  };
+  pages.addEventListener("pointerup", release);
+  pages.addEventListener("pointercancel", release);
+  // An arrow key moves the selected mark a point across the screen, or ten with Shift.
+  const ARROWS = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+  function nudge(event) {
+    const selection = marks().selection;
+    const box = selection && pages.children[selection.page];
+    const viewport = box && viewportOf(box);
+    if (!viewport) return;
+    const [dx, dy] = ARROWS[event.key];
+    const [x0, y0] = viewport.convertToPdfPoint(0, 0);
+    const [x1, y1] = viewport.convertToPdfPoint(dx, dy);
+    const step = (event.shiftKey ? 10 : 1) / (Math.hypot(x1 - x0, y1 - y0) || 1);
+    window.ipc?.postMessage(`markup nudge ${(x1 - x0) * step} ${(y1 - y0) * step}`);
+  }
+  const selecting = (event) => document.body.classList.toggle("selecting", commandKey(event));
+  document.addEventListener("keyup", selecting);
+  addEventListener("blur", () => document.body.classList.remove("selecting"));
+  document.addEventListener("keydown", (event) => {
+    selecting(event);
+    if (!marks().drawing && !marks().selection) return;
+    const plain = !event.metaKey && !event.ctrlKey && !event.altKey;
+    if ((event.key === "Backspace" || event.key === "Delete") && marks().selection) {
+      event.preventDefault();
+      window.ipc?.postMessage("markup delete");
+    } else if (event.key === "Escape") {
+      window.ipc?.postMessage("markup escape");
+    } else if (ARROWS[event.key] && plain && marks().selection && !gesture) {
+      event.preventDefault();
+      nudge(event);
+    }
+  });
+
+  let resizing = null;
+  addEventListener("resize", () => {
+    clearTimeout(resizing);
+    resizing = setTimeout(() => view().scale === "fit" || view().scale === "auto" ? layout() : null, 100);
+  });
+  read().catch((error) => fail(`Could not read the PDF: ${error.message}`));
+</script>
+</body>
+</html>

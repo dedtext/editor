@@ -1,0 +1,2 @@
+# Every text file checks out with LF, as the tests and the fixtures that they read expect on Windows too.
+* text=auto eol=lf

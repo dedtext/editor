@@ -1,0 +1,47 @@
+{# The page of a blog post, which Flask renders with Jinja. #}
+{% extends "base.html" %}
+{% import "macros.html" as forms with context %}
+
+{% block title %}{{ post.title|title }} — {{ config.SITE_NAME }}{% endblock %}
+
+{% macro tag_list(tags, sep=", ") -%}
+  {%- for tag in tags if tag is not none -%}
+    <a class="tag" href="{{ url_for('tag', name=tag.slug) }}">{{ tag.name|e }}</a>
+    {%- if not loop.last %}{{ sep }}{% endif -%}
+  {%- endfor %}
+{%- endmacro %}
+
+{% block content %}
+<article id="post-{{ post.id }}" class="{{ 'draft' if post.draft else 'published' }}">
+  <h1>{{ post.title }}</h1>
+  <p class="meta">
+    {{ post.published_at.strftime("%d %B %Y") }} · {{ post.words // 200 + 1 }} min read
+  </p>
+  {% set comments = post.comments|selectattr("approved")|list %}
+  {% if comments|length > 0 and user.is_authenticated %}
+    <h2>{{ comments|length }} comments</h2>
+    {% for comment in comments|sort(attribute="created", reverse=true) %}
+      <div class="comment {{ loop.cycle('odd', 'even') }}">
+        {{ comment.body|markdown|safe }}
+        <small>{{ comment.author.name|default("anonymous") }}</small>
+      </div>
+    {% else %}
+      <p>No comments yet.</p>
+    {% endfor %}
+  {% elif user.is_anonymous %}
+    <p><a href="{{ url_for('login', next=request.path) }}">Sign in</a> to comment.</p>
+  {% endif %}
+
+  {#
+    The tags are listed once the post has some.
+  #}
+  {{ tag_list(post.tags) }}
+
+  {% raw %}
+    <p>{{ shown as it is }}</p>
+  {% endraw %}
+</article>
+<script>
+  window.post = {{ post.to_json()|tojson }};
+</script>
+{% endblock %}

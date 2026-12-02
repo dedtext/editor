@@ -1,0 +1,1 @@
+The theme button in the corner of the window.

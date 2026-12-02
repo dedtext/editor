@@ -1,0 +1,395 @@
+{
+  "$schema": "https://example.com/inventory.schema.json",
+  "version": "2.4.1",
+  "generated": "2026-11-30T08:15:00Z",
+  "locale": "de-DE",
+  "settings": {
+    "tax_rate": 0.19,
+    "rounding": 1e-2,
+    "max_batch": 2500,
+    "threshold": -4.5E+1,
+    "flags": {
+      "track_serials": false,
+      "allow_backorder": true,
+      "audit": null
+    },
+    "greeting": "Grüß Gott — 欢迎 ☕",
+    "escapes": "tab\there, quote \" and slash \\/ and \u0007 bell"
+  },
+  "warehouses": [
+    {
+      "id": "north",
+      "capacity": 12000,
+      "coordinates": [
+        52.52,
+        13.405
+      ],
+      "open": true
+    },
+    {
+      "id": "south",
+      "capacity": 15500,
+      "coordinates": [
+        52.620000000000005,
+        13.155
+      ],
+      "open": true
+    },
+    {
+      "id": "east",
+      "capacity": 19000,
+      "coordinates": [
+        52.720000000000006,
+        12.905
+      ],
+      "open": false
+    }
+  ],
+  "items": [
+    {
+      "sku": "INV-01000",
+      "name": "Ceramic mug, 350 ml",
+      "category": "kitchen",
+      "price": {
+        "amount": 8.5,
+        "currency": "EUR",
+        "discount": 0.15
+      },
+      "dimensions": {
+        "width_mm": 80,
+        "height_mm": 95,
+        "weight_kg": 0.25
+      },
+      "stock": {
+        "north": 0,
+        "south": 5,
+        "east": 10
+      },
+      "active": true,
+      "tags": [
+        "stoneware",
+        "dishwasher-safe"
+      ],
+      "notes": "Reorder when below 5 units.\nCheck path C:\\stock\\kitchen."
+    },
+    {
+      "sku": "INV-01037",
+      "name": "Linen tea towel — striped",
+      "category": "kitchen",
+      "price": {
+        "amount": 6.25,
+        "currency": "EUR",
+        "discount": null
+      },
+      "dimensions": {
+        "width_mm": 93,
+        "height_mm": 102,
+        "weight_kg": 0.981
+      },
+      "stock": {
+        "north": 17,
+        "south": 22,
+        "east": 27
+      },
+      "active": true,
+      "tags": [
+        "linen"
+      ],
+      "notes": null
+    },
+    {
+      "sku": "INV-01074",
+      "name": "Cast iron skillet \"26 cm\"",
+      "category": "kitchen",
+      "price": {
+        "amount": 34.0,
+        "currency": "EUR",
+        "discount": null
+      },
+      "dimensions": {
+        "width_mm": 106,
+        "height_mm": 109,
+        "weight_kg": 1.712
+      },
+      "stock": {
+        "north": 34,
+        "south": 39,
+        "east": 44
+      },
+      "active": true,
+      "tags": [
+        "cast-iron",
+        "oven-safe"
+      ],
+      "notes": null
+    },
+    {
+      "sku": "INV-01111",
+      "name": "Desk lamp, warm white",
+      "category": "lighting",
+      "price": {
+        "amount": 41.99,
+        "currency": "EUR",
+        "discount": 0.15
+      },
+      "dimensions": {
+        "width_mm": 119,
+        "height_mm": 116,
+        "weight_kg": 2.443
+      },
+      "stock": {
+        "north": 51,
+        "south": 56,
+        "east": 1
+      },
+      "active": true,
+      "tags": [
+        "LED",
+        "dimmable"
+      ],
+      "notes": null
+    },
+    {
+      "sku": "INV-01148",
+      "name": "Café table (round)",
+      "category": "furniture",
+      "price": {
+        "amount": 129.0,
+        "currency": "EUR",
+        "discount": null
+      },
+      "dimensions": {
+        "width_mm": 132,
+        "height_mm": 123,
+        "weight_kg": 3.174
+      },
+      "stock": {
+        "north": 8,
+        "south": 13,
+        "east": 18
+      },
+      "active": false,
+      "tags": [
+        "oak",
+        "assembly required"
+      ],
+      "notes": "Reorder when below 9 units.\nCheck path C:\\stock\\furniture."
+    },
+    {
+      "sku": "INV-01185",
+      "name": "Wool throw blanket",
+      "category": "textiles",
+      "price": {
+        "amount": 58.75,
+        "currency": "EUR",
+        "discount": null
+      },
+      "dimensions": {
+        "width_mm": 145,
+        "height_mm": 130,
+        "weight_kg": 3.905
+      },
+      "stock": {
+        "north": 25,
+        "south": 30,
+        "east": 35
+      },
+      "active": true,
+      "tags": [
+        "merino"
+      ],
+      "notes": null
+    },
+    {
+      "sku": "INV-01222",
+      "name": "Glass storage jar 1½ L",
+      "category": "kitchen",
+      "price": {
+        "amount": 4.2,
+        "currency": "EUR",
+        "discount": 0.15
+      },
+      "dimensions": {
+        "width_mm": 158,
+        "height_mm": 137,
+        "weight_kg": 4.636
+      },
+      "stock": {
+        "north": 42,
+        "south": 47,
+        "east": 52
+      },
+      "active": true,
+      "tags": [],
+      "notes": null
+    },
+    {
+      "sku": "INV-01259",
+      "name": "Folding chair",
+      "category": "furniture",
+      "price": {
+        "amount": 22.5,
+        "currency": "EUR",
+        "discount": null
+      },
+      "dimensions": {
+        "width_mm": 171,
+        "height_mm": 144,
+        "weight_kg": 5.367
+      },
+      "stock": {
+        "north": 59,
+        "south": 4,
+        "east": 9
+      },
+      "active": true,
+      "tags": [
+        "steel",
+        "stackable"
+      ],
+      "notes": null
+    },
+    {
+      "sku": "INV-01296",
+      "name": "Notebook A5 – dotted",
+      "category": "stationery",
+      "price": {
+        "amount": 3.1,
+        "currency": "EUR",
+        "discount": null
+      },
+      "dimensions": {
+        "width_mm": 184,
+        "height_mm": 151,
+        "weight_kg": 6.098
+      },
+      "stock": {
+        "north": 16,
+        "south": 21,
+        "east": 26
+      },
+      "active": true,
+      "tags": [
+        "recycled"
+      ],
+      "notes": "Reorder when below 13 units.\nCheck path C:\\stock\\stationery."
+    },
+    {
+      "sku": "INV-01333",
+      "name": "Fountain pen nib F",
+      "category": "stationery",
+      "price": {
+        "amount": 12.0,
+        "currency": "EUR",
+        "discount": 0.15
+      },
+      "dimensions": {
+        "width_mm": 197,
+        "height_mm": 158,
+        "weight_kg": 6.829
+      },
+      "stock": {
+        "north": 33,
+        "south": 38,
+        "east": 43
+      },
+      "active": false,
+      "tags": [
+        "steel"
+      ],
+      "notes": null
+    },
+    {
+      "sku": "INV-01370",
+      "name": "Plant pot Ø 18 cm",
+      "category": "garden",
+      "price": {
+        "amount": 9.9,
+        "currency": "EUR",
+        "discount": null
+      },
+      "dimensions": {
+        "width_mm": 210,
+        "height_mm": 165,
+        "weight_kg": 7.56
+      },
+      "stock": {
+        "north": 50,
+        "south": 55,
+        "east": 0
+      },
+      "active": true,
+      "tags": [
+        "terracotta"
+      ],
+      "notes": null
+    },
+    {
+      "sku": "INV-01407",
+      "name": "Watering can 5 L",
+      "category": "garden",
+      "price": {
+        "amount": 17.45,
+        "currency": "EUR",
+        "discount": null
+      },
+      "dimensions": {
+        "width_mm": 223,
+        "height_mm": 172,
+        "weight_kg": 8.291
+      },
+      "stock": {
+        "north": 7,
+        "south": 12,
+        "east": 17
+      },
+      "active": true,
+      "tags": [
+        "galvanized"
+      ],
+      "notes": null
+    }
+  ],
+  "history": [
+    {
+      "at": "2026-11-01",
+      "moved": -7,
+      "by": null
+    },
+    {
+      "at": "2026-11-02",
+      "moved": 6,
+      "by": "clerk"
+    },
+    {
+      "at": "2026-11-03",
+      "moved": 19,
+      "by": null
+    },
+    {
+      "at": "2026-11-04",
+      "moved": -8,
+      "by": "clerk"
+    },
+    {
+      "at": "2026-11-05",
+      "moved": 5,
+      "by": null
+    },
+    {
+      "at": "2026-11-06",
+      "moved": 18,
+      "by": "clerk"
+    },
+    {
+      "at": "2026-11-07",
+      "moved": -9,
+      "by": null
+    },
+    {
+      "at": "2026-11-08",
+      "moved": 4,
+      "by": "clerk"
+    }
+  ]
+}

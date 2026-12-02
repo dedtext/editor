@@ -1,0 +1,36 @@
+[package]
+name = "editor-ui"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Reusable egui atoms, controls and code editor components."
+
+[lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+unreachable = "deny"
+todo = "deny"
+unimplemented = "deny"
+
+[lib]
+name = "ui"
+doctest = false
+
+[dependencies]
+editor-dissect = { workspace = true }
+editor-lex = { workspace = true }
+editor-work = { workspace = true }
+egui = { workspace = true }
+regex = { workspace = true }
+pulldown-cmark = { workspace = true }
+ropey = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+
+[features]
+testing = []
+
+[dev-dependencies]
+editor-dissect = { workspace = true, features = ["testing"] }

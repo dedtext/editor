@@ -1,0 +1,12 @@
+#!/bin/sh
+# rustc-wrapper RUSTC ARGUMENT...
+#
+# Cargo's wrapper of rustc in every workspace here, which .cargo/config.toml names. Where trucker is installed,
+# rustc runs through it, so a third-party crate or a third-party build script's run that any worktree compiled before
+# is restored from ~/.cache/trucker and not compiled again. Where it is not installed, as in the Linux image, rustc
+# runs alone. It also creates the checkout's temporary directory, which a fresh worktree lacks and the linker needs.
+[ -z "$TMPDIR" ] || mkdir -p "$TMPDIR"
+if command -v trucker > /dev/null 2>&1; then
+    exec trucker "$@"
+fi
+exec "$@"

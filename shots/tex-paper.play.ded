@@ -1,0 +1,16 @@
+# A TeX article in its preview, laid out as a paper without running TeX.
+size 1100 900
+open option.tex
+shot source "A TeX article in its source"
+# A click on the right half of the toggle, which is left of Build.
+at 1005 16
+shot paper "The article in its preview, with its title, abstract, sections, math, theorem and proof"
+at 700 500 hover
+scroll 600
+shot end "The end of the article, with its footnote"
+# The same paper in a wide window and a narrow one, its column centered between even margins.
+scroll -2000
+size 1700 900
+shot wide "The paper in a wide window, centered with wide margins"
+size 760 900
+shot narrow "The paper in a narrow window, its margins at their least"
