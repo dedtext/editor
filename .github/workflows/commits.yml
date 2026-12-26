@@ -1,0 +1,31 @@
+# Checks the sign-off and the trailers of each new commit.
+# It is apart from ci.yml because a newer push cancels that workflow, which would leave the older push unchecked.
+name: commits
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  trailers:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Check the trailers of each commit
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          # A force push, a new branch or a manual run may have no base here, and then the whole history is checked.
+          if [ -n "$BASE" ] && git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+            scripts/check-commits "$BASE..$HEAD"
+          else
+            scripts/check-commits "$HEAD"
+          fi

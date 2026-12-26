@@ -1,0 +1,27 @@
+#!/bin/sh
+# check-commits REVISIONS...
+#
+# Checks the trailers of each commit that `git rev-list REVISIONS` lists, such as `main..HEAD`.
+#   - A commit may not have a Co-Authored-By line, whoever its author is.
+#   - A commit needs a Signed-off-by trailer unless its author's email is at one of the domains in `exempt`.
+set -eu
+[ $# -gt 0 ] || { echo "usage: check-commits REVISIONS..., such as main..HEAD" >&2; exit 2; }
+exempt='@(alfredjean\.com|stenerson\.me)$'
+
+commits=$(git rev-list --reverse "$@" --)
+failed=0
+reject() {
+  echo "check-commits: $(git show -s --format='%h by %an <%ae>' "$1") $2" >&2
+  failed=1
+}
+for commit in $commits; do
+  if git show -s --format=%B "$commit" | grep -Eiq '^[[:space:]]*co-authored-by[[:space:]]*:'; then
+    reject "$commit" "has a Co-Authored-By line. Remove it with \`git commit --amend\` or \`git rebase -i\`."
+  fi
+  if ! git show -s --format=%ae "$commit" | grep -Eiq "$exempt" &&
+    ! git show -s --format='%(trailers:key=Signed-off-by,valueonly)' "$commit" | grep -Eq '[^[:space:]].*<[^<>@]+@[^<>@]+>'; then
+    reject "$commit" "is not signed off. Add the line with \`git commit --amend -s\` or \`git rebase --signoff\`."
+  fi
+done
+[ "$failed" -eq 0 ] || { echo "check-commits: CONTRIBUTING.md explains the sign-off" >&2; exit 1; }
+echo "check-commits: $(printf '%s' "$commits" | grep -c . || true) commits passed"
