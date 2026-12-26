@@ -153,6 +153,7 @@ pub enum Swatch {
 
 /// The choices of a [`palette`] that a frame picked and highlighted, and whether the pick had the primary modifier.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Outcome {
     /// The choice picked, which also closes it.
     pub picked: Option<usize>,

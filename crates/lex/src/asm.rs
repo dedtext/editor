@@ -1,11 +1,11 @@
 //! GNU and NASM assembly.
 
-use crate::{Carried, Lexer, Token, name_byte};
+use crate::{Lexer, Mode, Token, name_byte};
 
 impl Lexer<'_> {
-    pub(crate) fn gas(&mut self, carried: Carried) -> Carried {
-        if carried == Carried::BLOCK && !self.closes(0, b"*/", Token::Comment) {
-            return carried;
+    pub(crate) fn gas(&mut self, mode: Mode) -> Mode {
+        if mode == Mode::BLOCK && !self.closes(0, b"*/", Token::Comment) {
+            return mode;
         }
         let indent = self.text.iter().take_while(|b| b.is_ascii_whitespace()).count();
         // Whether the next word starts a statement, which a label or a `;` leaves true.
@@ -19,7 +19,7 @@ impl Lexer<'_> {
                 b'/' if self.peek(1) == Some(b'*') => {
                     self.at += 2;
                     if !self.closes(from, b"*/", Token::Comment) {
-                        return Carried::BLOCK;
+                        return Mode::BLOCK;
                     }
                 }
                 b'#' => {
@@ -122,10 +122,10 @@ impl Lexer<'_> {
                 _ => self.step(),
             }
         }
-        Carried::Code
+        Mode::Code
     }
 
-    pub(crate) fn nasm(&mut self) -> Carried {
+    pub(crate) fn nasm(&mut self) -> Mode {
         let mut start = true;
         while let Some(b) = self.peek(0) {
             let from = self.at;
@@ -193,7 +193,7 @@ impl Lexer<'_> {
                 _ => self.step(),
             }
         }
-        Carried::Code
+        Mode::Code
     }
 
     /// Whether the next word defines data or a name, so that the word before it is a label without its colon.

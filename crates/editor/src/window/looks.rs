@@ -4,9 +4,8 @@ use std::collections::HashMap;
 use std::hash::Hash;
 use std::time::Duration;
 
-use work::Work;
-
 use crate::system::Revision;
+use crate::system::work::{self, Work};
 
 /// The results of the looks by key.
 pub(crate) struct Looks<K, V> {

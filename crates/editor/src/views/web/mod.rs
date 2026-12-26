@@ -21,7 +21,8 @@ use std::sync::{Arc, Mutex};
 
 use egui::Ui;
 use raw_window_handle::HasWindowHandle;
-use work::{Work, lock};
+
+use crate::system::work::{self, Work, lock};
 
 pub(crate) use serve::address;
 #[cfg(test)]

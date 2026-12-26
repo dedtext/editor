@@ -439,6 +439,7 @@ pub(crate) fn lead_glyph(ui: &Ui, tab: &Tab, cell: Rect, color: Color32, ground:
 
 /// The events of a frame of a band of [`tabs_with_leading`].
 #[derive(Debug)]
+#[non_exhaustive]
 pub struct BandEvents {
     /// The id of the band.
     pub band: egui::Id,

@@ -73,7 +73,7 @@ pub struct Lexing {
     lang: Option<Lang>,
     fences: Fences,
     /// The state that every `SPAN`th line starts in.
-    states: RefCell<Vec<lex::Carried>>,
+    states: RefCell<Vec<lex::LineState>>,
     recent: RefCell<Recent>,
     /// Whether the last call started the lines that it colored in code.
     guessed: Cell<bool>,
@@ -90,7 +90,7 @@ struct LexedPart {
     bytes: Range<usize>,
     /// The tokens by their bytes in the text.
     tokens: Vec<(Range<usize>, Token)>,
-    next: lex::Carried,
+    next: lex::LineState,
 }
 
 /// The states and tokens of the lines last lexed, for one instance of the text.
@@ -100,7 +100,7 @@ struct Recent {
     /// Each span's number and the states of its first lines.
     ///
     /// The span used last is at the end.
-    spans: Vec<(usize, Vec<lex::Carried>)>,
+    spans: Vec<(usize, Vec<lex::LineState>)>,
     /// The parts of lines in the order that they were lexed.
     parts: VecDeque<LexedPart>,
     /// The count of the tokens in `parts`.
@@ -116,7 +116,7 @@ impl Recent {
     }
 
     /// Finds the last line up to `line` in its span that has a state.
-    fn nearest(&mut self, line: usize) -> Option<(usize, lex::Carried)> {
+    fn nearest(&mut self, line: usize) -> Option<(usize, lex::LineState)> {
         let at = self.spans.iter().position(|(span, _)| *span == line / SPAN)?;
         self.spans[at..].rotate_left(1);
         let (span, states) = self.spans.last()?;
@@ -135,7 +135,7 @@ impl Recent {
     }
 
     /// Keeps the `state` that `line` starts in where the line before it has one or `line` starts a span.
-    fn keep(&mut self, line: usize, state: lex::Carried) {
+    fn keep(&mut self, line: usize, state: lex::LineState) {
         let (span, within) = (line / SPAN, line % SPAN);
         match self.spans.iter_mut().find(|(number, _)| *number == span) {
             Some((_, states)) if states.len() == within => states.push(state),
@@ -167,7 +167,7 @@ impl Runs for Lexing {
         let Some(lang) = self.lang else { return Vec::new() };
         let (states, mut runs) = (&mut *self.states.borrow_mut(), Vec::new());
         if states.is_empty() {
-            states.push(lex::Carried::Code);
+            states.push(lex::LineState::default());
         }
         let (mut lexed, mut copied) = (Vec::new(), String::new());
         let (first, last) = (text.byte_to_line(bytes.start), text.byte_to_line(bytes.end));
@@ -183,13 +183,13 @@ impl Runs for Lexing {
         while line <= last {
             // It skips ahead only at the line of a kept state, so that every state lexed before the skip is kept.
             if known && line < first && line.is_multiple_of(SPAN) && line >= reach {
-                (line, state, known) = (first, lex::Carried::Code, false);
+                (line, state, known) = (first, lex::LineState::default(), false);
             }
             let (begins, ends) = (text.line_to_byte(line), text.line_to_byte(line + 1));
             let long = ends - begins > LONG;
             let (at, till, from) = match long {
                 // A long line above the span drawn is not lexed, and leaves the next line in code.
-                true if line < first => (begins, begins, lex::Carried::Code),
+                true if line < first => (begins, begins, lex::LineState::default()),
                 // Any other long line is lexed only near the span drawn, in code where that starts inside the line.
                 true => {
                     // It starts and ends at cuts, which move with the text, so that typing before the span does not
@@ -206,7 +206,7 @@ impl Runs for Lexing {
                         true => cut(bytes.end + MARGIN).end,
                         false => ends,
                     };
-                    (at, till, if at == begins { state } else { lex::Carried::Code })
+                    (at, till, if at == begins { state } else { lex::LineState::default() })
                 }
                 false => (begins, ends, state),
             };
@@ -238,7 +238,7 @@ impl Runs for Lexing {
                 next
             };
             // A long line lexed only in part leaves the next line in code.
-            state = if till == ends { next } else { lex::Carried::Code };
+            state = if till == ends { next } else { lex::LineState::default() };
             line += 1;
             if known && line == states.len() * SPAN {
                 states.push(state);
@@ -247,7 +247,7 @@ impl Runs for Lexing {
                 // A later call starts the line after a long one in code, wherever this call's span ends.
                 let start = match line.is_multiple_of(SPAN) {
                     true => states[line / SPAN],
-                    false if long => lex::Carried::Code,
+                    false if long => lex::LineState::default(),
                     false => state,
                 };
                 recent.keep(line, start);

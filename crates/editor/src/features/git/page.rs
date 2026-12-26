@@ -15,7 +15,6 @@ use ui::button::Sidebar;
 use ui::diff::{Kind, Press};
 use ui::menu::Action;
 use ui::multifile::{Multifile, Sizes};
-use work::Work;
 
 use super::changed::Changed;
 use super::compare::{Comparison, From, Source};
@@ -26,6 +25,7 @@ use crate::document::Position;
 use crate::filetype::{FENCES, Kind as FileKind};
 use crate::focus::ViewId;
 use crate::system::clipboard::Content;
+use crate::system::work::{self, Work};
 use crate::window::{Tab, TabContent, Tabs, Window};
 use crate::workspace::{FilePath, folders, paths};
 

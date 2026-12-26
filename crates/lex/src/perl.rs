@@ -1,5 +1,5 @@
 use crate::{
-    After, Carried, Fraction, Lexer, Token, WHITESPACE, closing_bracket, name_byte, terminator_hash,
+    After, Fraction, Lexer, Mode, Token, WHITESPACE, closing_bracket, name_byte, terminator_hash,
 };
 
 /// The state that a line of Perl carries into the next.
@@ -32,28 +32,28 @@ fn closing(open: u8) -> Option<u8> {
 }
 
 impl Lexer<'_> {
-    pub(crate) fn perl(&mut self, carried: Carried) -> Carried {
-        match carried {
-            Carried::Perl(State::Data) => {
+    pub(crate) fn perl(&mut self, mode: Mode) -> Mode {
+        match mode {
+            Mode::Perl(State::Data) => {
                 self.color_rest(0, Token::Comment);
-                return carried;
+                return mode;
             }
-            Carried::Perl(State::Pod) => {
+            Mode::Perl(State::Pod) => {
                 self.color_rest(0, Token::Docstring);
-                return if self.text.starts_with(b"=cut") { Carried::Code } else { carried };
+                return if self.text.starts_with(b"=cut") { Mode::Code } else { mode };
             }
-            Carried::Perl(State::Heredoc { terminator, indented }) => {
+            Mode::Perl(State::Heredoc { terminator, indented }) => {
                 let indent = if indented { WHITESPACE } else { b"" };
                 return match self.heredoc_closes(terminator, indent) {
-                    true => Carried::Code,
-                    false => carried,
+                    true => Mode::Code,
+                    false => mode,
                 };
             }
-            Carried::Perl(State::Quoted { open, close, depth, parts, flags }) => {
+            Mode::Perl(State::Quoted { open, close, depth, parts, flags }) => {
                 let left = self.perl_quoted(open, close, depth, parts, flags);
                 self.push(0, Token::String);
                 if let Some(state) = left {
-                    return Carried::Perl(state);
+                    return Mode::Perl(state);
                 }
             }
             _ => {
@@ -61,18 +61,18 @@ impl Lexer<'_> {
                 if let [b'=', b'a'..=b'z' | b'A'..=b'Z', ..] = self.text {
                     self.color_rest(0, Token::Docstring);
                     let cut = self.text.starts_with(b"=cut");
-                    return if cut { Carried::Code } else { Carried::Perl(State::Pod) };
+                    return if cut { Mode::Code } else { Mode::Perl(State::Pod) };
                 }
                 if matches!(self.text.trim_ascii_end(), b"__END__" | b"__DATA__") {
                     self.color_rest(0, Token::Keyword);
-                    return Carried::Perl(State::Data);
+                    return Mode::Perl(State::Data);
                 }
             }
         }
         self.perl_code()
     }
 
-    fn perl_code(&mut self) -> Carried {
+    fn perl_code(&mut self) -> Mode {
         // Whether a value may begin at the cursor, so that a `/` there opens a pattern rather than dividing, a `%` names
         // a hash and a `<<` opens a heredoc.
         let mut value = true;
@@ -96,7 +96,7 @@ impl Lexer<'_> {
                     let left = self.perl_quoted(b, b, 1, 0, false);
                     self.push(from, Token::String);
                     if let Some(state) = left {
-                        return Carried::Perl(state);
+                        return Mode::Perl(state);
                     }
                 }
                 b'0'..=b'9' => {
@@ -117,7 +117,7 @@ impl Lexer<'_> {
                     let left = self.perl_quoted(b'/', b'/', 1, 0, true);
                     self.push(from, Token::String);
                     if let Some(state) = left {
-                        return Carried::Perl(state);
+                        return Mode::Perl(state);
                     }
                 }
                 // A division, read with the rest of `//`, `/=` or `//=` so that its second `/` opens no pattern.
@@ -155,7 +155,7 @@ impl Lexer<'_> {
                             let left = self.perl_quoted(open, close, 1, parts, flags);
                             self.push(from, Token::String);
                             if let Some(state) = left {
-                                return Carried::Perl(state);
+                                return Mode::Perl(state);
                             }
                         }
                         Role::Read { next, opens } => (after, value) = (next, opens),
@@ -168,8 +168,8 @@ impl Lexer<'_> {
             }
         }
         match heredoc {
-            Some(state) => Carried::Perl(state),
-            None => Carried::Code,
+            Some(state) => Mode::Perl(state),
+            None => Mode::Code,
         }
     }
 

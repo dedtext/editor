@@ -12,7 +12,7 @@ const MAX_ENTRIES: usize = 100;
 
 /// The history that a box of a find bar walks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Kind {
+pub(crate) enum Kind {
     Query,
     Replacement,
 }
@@ -71,12 +71,12 @@ pub fn toggles(ctx: &egui::Context) -> Toggles {
 }
 
 /// Keeps `toggles` as those of the find that was used last.
-pub fn use_toggles(ctx: &egui::Context, toggles: Toggles) {
+pub(crate) fn use_toggles(ctx: &egui::Context, toggles: Toggles) {
     ctx.data_mut(|d| d.get_temp_mut_or_default::<Recall>(id()).toggles = toggles);
 }
 
 /// Puts `text` at the top of the history `kind`, and takes out an older entry of the same text.
-pub fn remember(ctx: &egui::Context, kind: Kind, text: &str) {
+pub(crate) fn remember(ctx: &egui::Context, kind: Kind, text: &str) {
     if text.is_empty() {
         return;
     }

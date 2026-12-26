@@ -25,6 +25,7 @@ const DOT_STEP: f32 = 10.0;
 const PATIENCE: u64 = 15;
 
 /// A picture that follows the pointer outside the window.
+#[non_exhaustive]
 pub struct Picture {
     pub image: ColorImage,
     /// The pixels in each point.

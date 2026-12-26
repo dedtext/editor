@@ -2,6 +2,7 @@
 
 use std::process::{Child, Stdio};
 
+use crate::system::work;
 use crate::workspace::paths;
 
 /// Moves the paths after the script to the Trash, and prints where each went.

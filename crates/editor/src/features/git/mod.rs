@@ -30,11 +30,11 @@ use std::time::{Duration, Instant, SystemTime};
 use ui::code::{CodeEditor, LineKey};
 use ui::menu::MenuItem;
 use ui::status::git::FileState;
-use work::{End, Job, Stdin, Work};
 
 use crate::document::{Doc, DocId};
 use crate::filetype::Kind;
 use crate::focus::ViewId;
+use crate::system::work::{self, End, Job, Stdin, Work};
 use crate::system::{Revision, Seen};
 use crate::window::{
     Choice, Choices, CodePress, Command, Confirmation, Effect, Extension, Root, Subject,

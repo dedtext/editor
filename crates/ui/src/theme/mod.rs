@@ -182,6 +182,7 @@ impl HintInk {
 
 /// The colors of a diagram on the panel of a block of code.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub struct Diagram {
     pub ground: Color32,
     pub text: Color32,
@@ -752,7 +753,7 @@ impl Theme {
     /// The theme's ground for the `color` that a program's output asks for.
     ///
     /// Black is the sunken ground.
-    pub fn ansi_ground(&self, color: lex::ansi::Color) -> Color32 {
+    pub(crate) fn ansi_ground(&self, color: lex::ansi::Color) -> Color32 {
         match color {
             lex::ansi::Color::Ansi(0) => self.sunken,
             color => self.ansi(color),
@@ -887,7 +888,7 @@ pub fn install_serif(ctx: &Context, font: &'static [u8]) {
 /// The cursor over a button or a key.
 ///
 /// It is the arrow on macOS and the pointing hand elsewhere. A link shows the pointing hand everywhere.
-pub fn key_cursor() -> egui::CursorIcon {
+pub(crate) fn key_cursor() -> egui::CursorIcon {
     match cfg!(target_os = "macos") {
         true => egui::CursorIcon::Default,
         false => egui::CursorIcon::PointingHand,

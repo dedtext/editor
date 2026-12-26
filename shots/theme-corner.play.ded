@@ -1,5 +1,6 @@
 # The theme button at the window's bottom right corner, hovered so that its face shows.
 size 600 400
+window windowed
 at 580 390 hover
 wait 300ms
 at 565 387 hover

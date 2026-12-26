@@ -21,7 +21,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use egui::Ui;
-use lex::CellKind;
+use lex::notebook::CellKind;
 use ui::code::HoverDoc;
 use ui::icon;
 

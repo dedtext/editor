@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 use super::restore;
 use super::screen::{Screen, Shape};
 use crate::system::state::ResumeTerminal;
+use crate::system::work;
 use crate::window::WindowId;
 
 /// The screen of a terminal in its private file.

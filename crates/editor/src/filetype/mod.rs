@@ -517,7 +517,7 @@ macro_rules! filetypes {
                 match self {
                     $(Kind::$kind => const { &$filetype },)*
                     $(Kind::Template(Template::$template, _) => const { &$template_type },)*
-                    Kind::Custom(_) => const { &FileType::new("Plain Text") },
+                    Kind::Template(..) | Kind::Custom(_) => const { &FileType::new("Plain Text") },
                 }
             }
         }
@@ -556,7 +556,6 @@ impl Kind {
     /// Names the kind that a template over `host` writes.
     fn from_host(host: Host) -> Option<Kind> {
         let kind = match host {
-            Host::Text => return None,
             Host::Html => Kind::Html,
             Host::Yaml => Kind::Yaml,
             Host::Json => Kind::Json,
@@ -570,6 +569,7 @@ impl Kind {
             Host::Sql => Kind::Sql,
             Host::Nginx => Kind::Nginx,
             Host::Hcl => Kind::Hcl,
+            _ => return None,
         };
         Some(kind)
     }
@@ -1142,10 +1142,10 @@ filetypes!(
         .fences(&["gitrebase", "git-rebase"])
         .rules(HASH_COMMENTS)
         .filenames(&["git-rebase-todo"]),
-    Kind::Play = FileType::new("Ded: Play")
+    Kind::DedPlay = FileType::new("Ded: Play")
         .glyph(PLAY, Purple)
         .file_ext("play.ded")
-        .lex(Lang::Play)
+        .lex(Lang::DedPlay)
         .rules(HASH_COMMENTS)
         .lint(ded::play::lint)
         .complete(&Completer { name_chars: "-./", strings: true, offer: ded::play::complete })

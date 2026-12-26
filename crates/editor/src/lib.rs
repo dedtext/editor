@@ -28,6 +28,7 @@ pub(crate) const NAME: &str = "Ded";
 
 pub use app::{NewWindow, Relaunch};
 pub use system::restart::start_new_build;
+pub use system::work::{command, spawn};
 pub use workspace::paths::native;
 
 /// The soft limit of open files that the editor asks for.

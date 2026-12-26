@@ -6,7 +6,7 @@
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
-use lex::{Carried, Fences, Lang, Token};
+use lex::{Fences, Lang, LineState, Token};
 use ui::Outcome as Face;
 
 use crate::features::runner::{Invocation, Origin, Ran, Results, Runnable, Target, Tool};
@@ -342,12 +342,12 @@ pub(crate) fn runnables(path: &str, lines: &[&str]) -> Vec<Runnable> {
 
 /// Splits `lines` into top-level blocks by the braces outside strings and comments.
 fn blocks(lines: &[&str]) -> Vec<Block> {
-    let (mut blocks, mut carried, mut depth, mut tokens) =
-        (Vec::new(), Carried::Code, 0u32, Vec::new());
+    let (mut blocks, mut state, mut depth, mut tokens) =
+        (Vec::new(), LineState::default(), 0u32, Vec::new());
     let mut open: Option<(usize, Option<String>)> = None;
     for (k, text) in lines.iter().enumerate() {
-        let starts_in_code = carried == Carried::Code;
-        carried = lex::line_into(Lang::Hcl, Fences::default(), carried, text, &mut tokens);
+        let starts_in_code = state.is_code();
+        state = lex::line_into(Lang::Hcl, Fences::default(), state, text, &mut tokens);
         if depth == 0 && starts_in_code && open.is_none() {
             let header = tokens.first().is_some_and(|(range, token)| {
                 *token == Token::Keyword && text[..range.start].trim().is_empty()

@@ -1,5 +1,5 @@
 use crate::clike::{Byte, CLike, Syntax};
-use crate::{After, Carried, Lexer, Token, name_start};
+use crate::{After, Lexer, Mode, Token, name_start};
 
 /// Classifies a word by its text and tells how the word colors the names that follow.
 fn word_token(word: &[u8]) -> Option<(Token, After)> {
@@ -90,16 +90,16 @@ impl CLike<'_> for Coq {
         Byte::Read
     }
 
-    fn name(&mut self, lexer: &mut Lexer<'_>, from: usize) -> Option<Carried> {
+    fn name(&mut self, lexer: &mut Lexer<'_>, from: usize) -> Option<Mode> {
         self.after = lexer.coq_word(from, self.after);
         None
     }
 
     /// A doubled quote stands for one, and a string may span lines.
-    fn string(&mut self, lexer: &mut Lexer<'_>, from: usize, quote: u8) -> Option<Carried> {
+    fn string(&mut self, lexer: &mut Lexer<'_>, from: usize, quote: u8) -> Option<Mode> {
         let closed = lexer.doubled(quote, false);
         lexer.push(from, Token::String);
-        (!closed).then_some(Carried::Quoted { quote })
+        (!closed).then_some(Mode::Quoted { quote })
     }
 
     /// Whether a `(**` opens a doc comment rather than the empty comment `(**)`.

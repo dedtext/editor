@@ -9,7 +9,7 @@ const ENV_ISOLATED: &str = "EDITOR_TEST_ISOLATED";
 /// Outside the process that [`isolated`] starts for it, this runs `name` in a process of its own, fails where that
 /// fails, and returns false.
 ///
-/// A test that calls [`crate::end_all`] ends every process group that this process started, which under `cargo test`
+/// A test that calls [`super::end_all`] ends every process group that this process started, which under `cargo test`
 /// include the servers and runs of every other concurrent test.
 pub fn isolated(name: &str) -> bool {
     if std::env::var(ENV_ISOLATED).as_deref() == Ok(name) {
@@ -37,8 +37,8 @@ pub fn isolated(name: &str) -> bool {
 #[cfg(unix)]
 pub(crate) fn end_groups_at_exit() {
     extern "C" fn end() {
-        let groups = crate::lock(&crate::GROUPS);
-        crate::group::kill(&groups);
+        let groups = super::lock(&super::GROUPS);
+        super::group::kill(&groups);
         // The lock is never released, so no other thread starts a process before the exit.
         std::mem::forget(groups);
     }

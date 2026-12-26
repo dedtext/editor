@@ -1,5 +1,5 @@
 use crate::{
-    Carried, Fraction, Lexer, Token, WHITESPACE, closing_bracket, name_start, terminator_hash,
+    Fraction, Lexer, Mode, Token, WHITESPACE, closing_bracket, name_start, terminator_hash,
 };
 
 /// The state that a line of Ruby carries into the next.
@@ -21,33 +21,33 @@ fn closing(open: u8) -> Option<u8> {
 }
 
 impl Lexer<'_> {
-    pub(crate) fn ruby(&mut self, carried: Carried) -> Carried {
-        match carried {
-            Carried::Ruby(State::Block) => return self.ruby_block(),
-            Carried::Ruby(State::Heredoc { terminator, indented }) => {
+    pub(crate) fn ruby(&mut self, mode: Mode) -> Mode {
+        match mode {
+            Mode::Ruby(State::Block) => return self.ruby_block(),
+            Mode::Ruby(State::Heredoc { terminator, indented }) => {
                 let indent = if indented { WHITESPACE } else { b"" };
                 return match self.heredoc_closes(terminator, indent) {
-                    true => Carried::Code,
-                    false => carried,
+                    true => Mode::Code,
+                    false => mode,
                 };
             }
-            Carried::Ruby(State::Percent { open, close, depth }) => {
+            Mode::Ruby(State::Percent { open, close, depth }) => {
                 let left = self.ruby_percent_body(open, close, depth);
                 self.push(0, Token::String);
                 if let Some(state) = left {
-                    return Carried::Ruby(state);
+                    return Mode::Ruby(state);
                 }
             }
-            Carried::Ruby(State::Quoted { quote }) => {
+            Mode::Ruby(State::Quoted { quote }) => {
                 let closed = self.ruby_quoted(quote);
                 self.push(0, Token::String);
                 if !closed {
-                    return carried;
+                    return mode;
                 }
             }
             _ if self.text.starts_with(b"=begin") && self.ruby_ends_word(6) => {
                 self.color_rest(0, Token::Comment);
-                return Carried::Ruby(State::Block);
+                return Mode::Ruby(State::Block);
             }
             _ => {}
         }
@@ -59,12 +59,12 @@ impl Lexer<'_> {
         self.text.get(at).is_none_or(u8::is_ascii_whitespace)
     }
 
-    fn ruby_block(&mut self) -> Carried {
+    fn ruby_block(&mut self) -> Mode {
         self.color_rest(0, Token::Comment);
         if self.text.starts_with(b"=end") && self.ruby_ends_word(4) {
-            Carried::Code
+            Mode::Code
         } else {
-            Carried::Ruby(State::Block)
+            Mode::Ruby(State::Block)
         }
     }
 
@@ -173,7 +173,7 @@ impl Lexer<'_> {
         }
     }
 
-    fn ruby_code(&mut self) -> Carried {
+    fn ruby_code(&mut self) -> Mode {
         // Whether a value may begin at the cursor, so that a `/` or `%` there opens a literal rather than dividing.
         let mut value = true;
         // Whether the last word was `def`, so that the next name is the defined method.
@@ -196,7 +196,7 @@ impl Lexer<'_> {
                     let closed = self.ruby_quoted(b);
                     self.push(from, Token::String);
                     if !closed {
-                        return Carried::Ruby(State::Quoted { quote: b });
+                        return Mode::Ruby(State::Quoted { quote: b });
                     }
                 }
                 b'0'..=b'9' => {
@@ -235,7 +235,7 @@ impl Lexer<'_> {
                         let left = self.ruby_percent_body(open, close, 1);
                         self.push(from, Token::String);
                         if let Some(state) = left {
-                            return Carried::Ruby(state);
+                            return Mode::Ruby(state);
                         }
                     }
                     None => {
@@ -253,8 +253,8 @@ impl Lexer<'_> {
             }
         }
         match heredoc {
-            Some(state) => Carried::Ruby(state),
-            None => Carried::Code,
+            Some(state) => Mode::Ruby(state),
+            None => Mode::Code,
         }
     }
 
@@ -344,15 +344,15 @@ impl Lexer<'_> {
 mod tests {
     use super::*;
     use crate::tests::cases;
-    use crate::{Carried, Lang, line};
+    use crate::{Lang, Mode, lex_line};
 
     #[test]
     fn an_empty_line_keeps_its_state() {
-        assert_eq!(line(Lang::Ruby, Carried::Code, ""), (Vec::new(), Carried::Code));
-        let quoted = Carried::Ruby(State::Quoted { quote: b'`' });
-        assert_eq!(line(Lang::Ruby, quoted, ""), (Vec::new(), quoted));
-        let block = Carried::Ruby(State::Block);
-        assert_eq!(line(Lang::Ruby, block, ""), (Vec::new(), block));
+        assert_eq!(lex_line(Lang::Ruby, Mode::Code, ""), (Vec::new(), Mode::Code));
+        let quoted = Mode::Ruby(State::Quoted { quote: b'`' });
+        assert_eq!(lex_line(Lang::Ruby, quoted, ""), (Vec::new(), quoted));
+        let block = Mode::Ruby(State::Block);
+        assert_eq!(lex_line(Lang::Ruby, block, ""), (Vec::new(), block));
     }
 
     cases! {

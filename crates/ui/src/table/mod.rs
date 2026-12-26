@@ -666,7 +666,7 @@ fn sideways<R>(
 }
 
 /// A cell of a [`Rich`] table.
-pub struct RichCell {
+pub(crate) struct RichCell {
     pub text: LayoutJob,
     /// The chars of its text that each link covers and the link's target.
     pub links: Vec<(Range<usize>, String)>,
@@ -678,7 +678,7 @@ pub struct RichCell {
 ///
 /// Each column is as wide as its widest cell, until the table is wider than its pane. Then the widest columns are
 /// narrowed to an even width and their cells wrap.
-pub struct Rich {
+pub(crate) struct Rich {
     /// The alignment of each column's cells.
     aligns: Vec<Align>,
     rows: Vec<Vec<RichCell>>,
@@ -771,7 +771,7 @@ impl Rich {
 ///
 /// A table that is still wider than its room once the columns wrap scrolls sideways by itself, keyed by `id`.
 /// An edge that hides some of its columns fades fully into the ground.
-pub fn rich(ui: &mut Ui, id: Id, table: &Rich) -> (Response, Option<String>) {
+pub(crate) fn rich(ui: &mut Ui, id: Id, table: &Rich) -> (Response, Option<String>) {
     sideways(ui, id, Some((table.row * 1.5).round()), |ui, width| table.drawn(ui, width))
 }
 

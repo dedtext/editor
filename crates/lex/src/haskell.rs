@@ -1,4 +1,4 @@
-use crate::{After, Carried, Lexer, Token};
+use crate::{After, Lexer, Mode, Token};
 
 /// The state that a line of Haskell carries into the next.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -45,22 +45,22 @@ fn name_byte(b: u8) -> bool {
 }
 
 impl<'t> Lexer<'t> {
-    pub(crate) fn haskell(&mut self, carried: Carried) -> Carried {
-        match carried {
-            Carried::Haskell(State::Gap) => {
+    pub(crate) fn haskell(&mut self, mode: Mode) -> Mode {
+        match mode {
+            Mode::Haskell(State::Gap) => {
                 if let Some(open) = self.haskell_string(0) {
-                    return Carried::Haskell(open);
+                    return Mode::Haskell(open);
                 }
             }
-            Carried::Haskell(State::Block { depth, doc }) => {
+            Mode::Haskell(State::Block { depth, doc }) => {
                 let token = if doc { Token::Docstring } else { Token::Comment };
                 let depth = self.nested(0, b"{-", b"-}", depth, token);
                 if depth > 0 {
-                    return Carried::Haskell(State::Block { depth, doc });
+                    return Mode::Haskell(State::Block { depth, doc });
                 }
             }
-            Carried::Haskell(State::Pragma) if !self.closes(0, b"#-}", Token::Decorator) => {
-                return carried;
+            Mode::Haskell(State::Pragma) if !self.closes(0, b"#-}", Token::Decorator) => {
+                return mode;
             }
             _ => {}
         }
@@ -89,7 +89,7 @@ impl<'t> Lexer<'t> {
                     self.at += 2;
                     if self.peek(0) == Some(b'#') {
                         if !self.closes(from, b"#-}", Token::Decorator) {
-                            return Carried::Haskell(State::Pragma);
+                            return Mode::Haskell(State::Pragma);
                         }
                         continue;
                     }
@@ -98,13 +98,13 @@ impl<'t> Lexer<'t> {
                     let token = if doc { Token::Docstring } else { Token::Comment };
                     let depth = self.nested(from, b"{-", b"-}", 1, token);
                     if depth > 0 {
-                        return Carried::Haskell(State::Block { depth, doc });
+                        return Mode::Haskell(State::Block { depth, doc });
                     }
                 }
                 b'"' => {
                     self.at += 1;
                     if let Some(open) = self.haskell_string(from) {
-                        return Carried::Haskell(open);
+                        return Mode::Haskell(open);
                     }
                 }
                 b'\'' => self.haskell_char(from),
@@ -137,7 +137,7 @@ impl<'t> Lexer<'t> {
                 _ => self.at += 1,
             }
         }
-        Carried::Code
+        Mode::Code
     }
 
     /// Whether the dashes at the cursor start a comment.

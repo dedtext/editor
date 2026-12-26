@@ -11,13 +11,13 @@ use dissect::{Field, magic};
 use egui::{Key, Modifiers, Ui};
 use regex::bytes::{Regex, RegexBuilder};
 use ui::hex::{Bytes, Class, Form, Found, Hex, Request, Sample, Value};
-use work::{Job, Work};
 
 use crate::document::doc::{Stamp, read_up_to, stamp};
 use crate::document::history::{Edit, History};
 use crate::filetype::{FieldReader, Kind};
 use crate::focus::Focused;
 use crate::system::clipboard::Content;
+use crate::system::work::{self, Job, Work};
 use crate::system::{Clipping, Outcome};
 use crate::views::file::{EditState, dot, downcast};
 use crate::views::paged::PageCache;

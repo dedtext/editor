@@ -9,13 +9,13 @@ use std::time::Instant;
 use egui::{Context, Ui};
 use ui::code::Query;
 use ui::table::{CellAt, Found, Grid, Selected, Unit as Picked};
-use work::{End, Job, Work};
 
 use super::index::PAGE_BYTES;
 use super::{PACE, ReadRows, Scanned, TableSource};
 use crate::document::{Doc, Text};
 use crate::focus::{Focused, Selection};
 use crate::system::clipboard::{self, Content};
+use crate::system::work::{self, End, Job, Work};
 use crate::system::{Clipping, Outcome};
 use crate::views::file::{dot, downcast};
 use crate::views::{FileCtx, FileView, Place, PreviewCtx, PreviewState, Spot, Unit, View, Views};

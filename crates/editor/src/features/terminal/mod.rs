@@ -27,6 +27,7 @@ use crate::focus::ViewId;
 use crate::system::Limits;
 use crate::system::preferences::published;
 use crate::system::state::{ClosedTerminal, Outcome, ResumeTerminal};
+use crate::system::work;
 use crate::window::{
     Choice, Choices, Command, Confirmation, Effect, Extension, Root, Tab, TabContent, Window,
 };

@@ -1,7 +1,7 @@
 //! GLSL, HLSL, the Metal Shading Language and WGSL.
 
 use crate::clike::{Byte, CLike, Pending, Syntax};
-use crate::{Carried, Lexer, Token, name_byte};
+use crate::{Lexer, Mode, Token, name_byte};
 
 /// The shading language of a line.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -42,10 +42,10 @@ impl CLike<'_> for Shader {
         ..Syntax::C
     };
 
-    fn resume(&mut self, lexer: &mut Lexer<'_>, carried: Carried) -> Option<Carried> {
-        match carried {
-            Carried::Block { depth, .. } => lexer.shader_comment(self.dialect, 0, depth),
-            Carried::LineContinued => Some(lexer.shader_line(0)),
+    fn resume(&mut self, lexer: &mut Lexer<'_>, mode: Mode) -> Option<Mode> {
+        match mode {
+            Mode::Block { depth, .. } => lexer.shader_comment(self.dialect, 0, depth),
+            Mode::LineContinued => Some(lexer.shader_line(0)),
             _ => {
                 lexer.c_directive();
                 None
@@ -107,7 +107,7 @@ impl CLike<'_> for Shader {
         Byte::Read
     }
 
-    fn name(&mut self, lexer: &mut Lexer<'_>, from: usize) -> Option<Carried> {
+    fn name(&mut self, lexer: &mut Lexer<'_>, from: usize) -> Option<Mode> {
         let (dialect, after) = (self.dialect, self.pending.at(lexer, from));
         let word = lexer.word();
         let rest = lexer.text.get(lexer.at..).unwrap_or_default().trim_ascii_start();
@@ -149,7 +149,7 @@ impl CLike<'_> for Shader {
     }
 
     /// A `'` opens a char only in Metal, and is plain in the other dialects.
-    fn string(&mut self, lexer: &mut Lexer<'_>, from: usize, quote: u8) -> Option<Carried> {
+    fn string(&mut self, lexer: &mut Lexer<'_>, from: usize, quote: u8) -> Option<Mode> {
         if quote == b'"' || self.dialect == Dialect::Metal {
             lexer.line_string(from, quote);
         }
@@ -158,24 +158,24 @@ impl CLike<'_> for Shader {
 }
 
 impl Lexer<'_> {
-    pub(crate) fn shader(&mut self, dialect: Dialect, carried: Carried) -> Carried {
+    pub(crate) fn shader(&mut self, dialect: Dialect, mode: Mode) -> Mode {
         let lexer = Shader { dialect, pending: Pending::default(), attribute: false, space: false };
-        self.scan(lexer, carried)
+        self.scan(lexer, mode)
     }
 
     /// Colors a `//` comment from `from` to the end of the line.
-    fn shader_line(&mut self, from: usize) -> Carried {
+    fn shader_line(&mut self, from: usize) -> Mode {
         let open = self.comment_continues(from);
-        if open { Carried::LineContinued } else { Carried::Code }
+        if open { Mode::LineContinued } else { Mode::Code }
     }
 
     /// Reads block comments `depth` deep to their last `*/`.
-    fn shader_comment(&mut self, dialect: Dialect, from: usize, depth: u32) -> Option<Carried> {
+    fn shader_comment(&mut self, dialect: Dialect, from: usize, depth: u32) -> Option<Mode> {
         let depth = match dialect {
             Dialect::Wgsl => self.nested(from, b"/*", b"*/", depth, Token::Comment),
             _ => u32::from(!self.closes(from, b"*/", Token::Comment)),
         };
-        (depth > 0).then_some(Carried::Block { depth, doc: false })
+        (depth > 0).then_some(Mode::Block { depth, doc: false })
     }
 }
 

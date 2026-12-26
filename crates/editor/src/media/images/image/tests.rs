@@ -6,6 +6,7 @@ use ui::testing::{Screen, press};
 use super::*;
 use crate::document::{Doc, Text, TextView};
 use crate::filetype::Kind;
+use crate::system::work;
 use crate::testing::{
     bare, draw_until, file, folder, frames, keyed, notice, opened, opened_in, soon, until, window,
     window_sizes,

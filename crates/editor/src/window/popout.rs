@@ -24,6 +24,7 @@ use crate::features::search::workspace::SEARCH;
 use crate::focus::ViewId;
 use crate::system::desktop::{self, ScreenPoint, TabPictures};
 use crate::system::state::{LinkedView, PoppedTab};
+use crate::system::work;
 use crate::workspace::FilePath;
 
 /// The smallest size of a popped-out window, in points.

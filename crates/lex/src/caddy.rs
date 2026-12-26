@@ -1,5 +1,5 @@
 use crate::look::Next;
-use crate::{Carried, Lexer, Token, WHITESPACE, quantity, terminator_hash};
+use crate::{Lexer, Mode, Token, WHITESPACE, quantity, terminator_hash};
 
 /// The state that a line of a Caddyfile carries into the next.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -25,18 +25,18 @@ enum Open {
 }
 
 impl State {
-    fn carried(self) -> Carried {
+    fn mode(self) -> Mode {
         match self {
-            State { depth: 0, open: Open::Nothing } => Carried::Code,
-            state => Carried::Caddy(state),
+            State { depth: 0, open: Open::Nothing } => Mode::Code,
+            state => Mode::Caddy(state),
         }
     }
 }
 
 impl Lexer<'_> {
-    pub(crate) fn caddy(&mut self, carried: Carried) -> Carried {
-        let mut state = match carried {
-            Carried::Caddy(state) => state,
+    pub(crate) fn caddy(&mut self, mode: Mode) -> Mode {
+        let mut state = match mode {
+            Mode::Caddy(state) => state,
             _ => State { depth: 0, open: Open::Nothing },
         };
         // How the line's first word read, which colors the words after it.
@@ -48,7 +48,7 @@ impl Lexer<'_> {
             // The string that a line continues is an argument, so its words after it are arguments too.
             Open::Quoted | Open::Backtick => {
                 if !self.caddy_string(0, state.open == Open::Quoted) {
-                    return state.carried();
+                    return state.mode();
                 }
                 state.open = Open::Nothing;
                 (first, nth) = (Some(Line::Directive), 1);
@@ -57,7 +57,7 @@ impl Lexer<'_> {
                 if self.heredoc_closes(terminator, WHITESPACE) {
                     state.open = Open::Nothing;
                 }
-                return state.carried();
+                return state.mode();
             }
         }
         while let Some(b) = self.peek(0) {
@@ -76,7 +76,7 @@ impl Lexer<'_> {
                     self.at += 1;
                     if !self.caddy_string(from, b == b'"') {
                         state.open = if b == b'"' { Open::Quoted } else { Open::Backtick };
-                        return state.carried();
+                        return state.mode();
                     }
                     if first.replace(first.unwrap_or(Line::Directive)).is_some() {
                         nth += 1;
@@ -112,7 +112,7 @@ impl Lexer<'_> {
                 }
             }
         }
-        state.carried()
+        state.mode()
     }
 
     /// Reads a string to its closing quote and returns whether the string closed.
@@ -208,15 +208,15 @@ mod tests {
     use super::*;
     use crate::tests::cases;
     use crate::tests::colored_from;
-    use crate::{Carried, Lang};
+    use crate::{Lang, Mode};
 
     /// Colors `text` inside one block, such as a site's.
     fn inside(text: &str) -> String {
         colored_from(Lang::Caddy, block(1), text).0
     }
 
-    fn block(depth: u16) -> Carried {
-        Carried::Caddy(State { depth, open: Open::Nothing })
+    fn block(depth: u16) -> Mode {
+        Mode::Caddy(State { depth, open: Open::Nothing })
     }
 
     #[test]

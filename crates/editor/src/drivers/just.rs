@@ -1,6 +1,6 @@
 //! A Justfile's recipes.
 
-use lex::{Carried, Lang};
+use lex::{Lang, LineState};
 
 use crate::features::runner::{Invocation, Runnable, Scan, Target, Tool, indented_end};
 
@@ -19,12 +19,12 @@ pub(crate) fn justfile(name: &str) -> bool {
 /// Lists the recipes of a Justfile.
 pub(crate) fn runnables(&Scan { lines, .. }: &Scan) -> Vec<Runnable> {
     let mut found = Vec::new();
-    let (mut line, mut carried) = (0, Carried::Code);
+    let (mut line, mut state) = (0, LineState::default());
     while line < lines.len() {
         // A line inside a string that spans lines is not a recipe's, whatever it reads as.
-        let recipe = lex::recipe(lines[line]).filter(|_| carried == Carried::Code);
+        let recipe = lex::just::recipe(lines[line]).filter(|_| state.is_code());
         let Some(recipe) = recipe else {
-            carried = lex::line(Lang::Just, carried, lines[line]).1;
+            state = lex::line(Lang::Just, state, lines[line]).1;
             line += 1;
             continue;
         };

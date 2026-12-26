@@ -249,6 +249,7 @@ pub struct Drawer<'a, T> {
 }
 
 /// The presses on a [`drawer`] in this frame.
+#[non_exhaustive]
 pub struct DrawerEvents<T> {
     /// Whether its close key was pressed.
     pub close: bool,

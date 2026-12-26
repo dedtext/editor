@@ -7,6 +7,7 @@ use crate::document::{Doc, Text, TextView};
 #[cfg(unix)]
 use crate::features::lsp::Server;
 use crate::filetype::Kind;
+use crate::system::work;
 #[cfg(unix)]
 use crate::testing::app;
 use crate::testing::{

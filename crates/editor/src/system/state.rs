@@ -16,6 +16,7 @@
 //!
 //! A test's store has no file, so the store reads and writes nothing.
 
+use crate::system::work::Work;
 use crate::workspace::{FilePath, folders, paths};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::{Path, PathBuf};
@@ -24,7 +25,6 @@ use std::time::Instant;
 
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
-use work::Work;
 
 use super::Revision;
 use super::jsonc;

@@ -1,4 +1,3 @@
-# Builds and tests the editor on the platforms that a Mac cannot check.
 name: ci
 
 on:
@@ -34,12 +33,28 @@ jobs:
       - run: make lint-network
       - run: xvfb-run --auto-servernum cargo nextest run -p editor --no-default-features
 
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@nextest
+      - run: cargo clippy --workspace --all-targets --all-features -- -D warnings
+      - run: cargo nextest run --workspace --all-features
+      - run: make lint-network
+      - run: cargo nextest run -p editor --no-default-features
+
   windows:
     runs-on: windows-latest
     env:
       RUSTC_WRAPPER: ""
     steps:
       - uses: actions/checkout@v4
+      - name: Create the temporary folder, which .cargo/rustc-wrapper creates on the other systems
+        run: mkdir tmp
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy, rustfmt

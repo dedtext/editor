@@ -2,9 +2,8 @@
 
 use std::path::{Path, PathBuf};
 
-use work::Work;
-
 use super::Kind;
+use crate::system::work::{self, Work};
 
 /// A search of the disk for the programs of a file's tools, or for shells where no kind is given.
 #[derive(Default)]

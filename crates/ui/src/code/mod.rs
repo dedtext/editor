@@ -436,6 +436,7 @@ pub struct Related {
     pub at: Option<(String, String, (usize, usize))>,
 }
 
+#[non_exhaustive]
 pub struct CodeResponse {
     pub response: Response,
     /// Whether the undo key was pressed.
@@ -621,6 +622,7 @@ pub type Matches = Arc<Vec<Range<usize>>>;
 
 /// The matches of a find in one frame and what its keys and bar did.
 #[derive(Default)]
+#[non_exhaustive]
 pub struct Finding {
     pub matches: Matches,
     /// The index of the match selected.

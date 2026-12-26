@@ -6,12 +6,12 @@ use std::path::Path;
 use std::sync::Arc;
 
 use egui::Ui;
-use work::Work;
 
 use egui::{Key, Modifiers};
 
 use crate::document::{Doc, Text};
 use crate::media::images::{Image, ImageSelection, Marking, Svg, ToSvg, inserted};
+use crate::system::work::Work;
 use crate::views::image::file::ZOOMS;
 use crate::views::image::{Markup, ViewState, draw_svg};
 use crate::views::{Preview, PreviewCtx, PreviewState, View};

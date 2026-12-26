@@ -37,6 +37,7 @@ use crate::features::lsp::Server;
 use crate::features::notebook::{Mode, cells};
 use crate::features::search::{Corpus, search};
 use crate::filetype::{FENCES, Kind};
+use crate::system::work;
 use crate::testing::{app, folder, selection, stash};
 use crate::views::table::{SCAN, jsonl, scan};
 use crate::window::{Command, On, Root, TabContent};
@@ -754,9 +755,9 @@ fn measure() {
                     });
                 }
                 phase(case, "lex view", || {
-                    let mut carried = lex::Carried::Code;
+                    let mut state = lex::LineState::default();
                     for line in text[view.clone()].split('\n') {
-                        carried = lex::line(lang, carried, line).1;
+                        state = lex::line(lang, state, line).1;
                     }
                 });
             }

@@ -8,11 +8,10 @@ use std::path::Path;
 
 use egui::Ui;
 
-use work::Work;
-
 use crate::document::doc::{self, Stamp};
 use crate::filetype::Kind;
 use crate::focus::{PendingFocus, Selection, ViewId};
+use crate::system::work::Work;
 use crate::views::View;
 use crate::window::{
     Command, Effect, FileRead, OpenCtx, Shared, TabContent, Window, binary, read_view,

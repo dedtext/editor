@@ -1,7 +1,7 @@
 //! nginx's configuration.
 
 use crate::look::Next;
-use crate::{Carried, Lexer, Token, name_byte, quantity, variable};
+use crate::{Lexer, Mode, Token, name_byte, quantity, variable};
 
 /// The state that a line of nginx carries into the next.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -15,20 +15,20 @@ pub enum State {
 }
 
 impl<'t> Lexer<'t> {
-    pub(crate) fn nginx(&mut self, carried: Carried) -> Carried {
+    pub(crate) fn nginx(&mut self, mode: Mode) -> Mode {
         let mut arguments = false;
-        match carried {
-            Carried::Nginx(State::Quoted { quote }) => {
+        match mode {
+            Mode::Nginx(State::Quoted { quote }) => {
                 if !self.nginx_string(0, quote) {
-                    return carried;
+                    return mode;
                 }
                 arguments = true;
             }
-            Carried::Nginx(State::Lua { depth }) => match self.nginx_lua(depth) {
+            Mode::Nginx(State::Lua { depth }) => match self.nginx_lua(depth) {
                 0 => {}
-                depth => return Carried::Nginx(State::Lua { depth }),
+                depth => return Mode::Nginx(State::Lua { depth }),
             },
-            Carried::Nginx(State::Arguments) => arguments = true,
+            Mode::Nginx(State::Arguments) => arguments = true,
             _ => {}
         }
         // The directive whose arguments are being read, which is empty where it began on an earlier line.
@@ -53,7 +53,7 @@ impl<'t> Lexer<'t> {
                     if directive.ends_with("_by_lua_block") {
                         match self.nginx_lua(1) {
                             0 => {}
-                            depth => return Carried::Nginx(State::Lua { depth }),
+                            depth => return Mode::Nginx(State::Lua { depth }),
                         }
                     }
                 }
@@ -68,7 +68,7 @@ impl<'t> Lexer<'t> {
                         self.nginx_string(from, b)
                     };
                     if !closed {
-                        return Carried::Nginx(State::Quoted { quote: b });
+                        return Mode::Nginx(State::Quoted { quote: b });
                     }
                     arguments = true;
                     regex = false;
@@ -97,7 +97,7 @@ impl<'t> Lexer<'t> {
                 }
             }
         }
-        if arguments { Carried::Nginx(State::Arguments) } else { Carried::Code }
+        if arguments { Mode::Nginx(State::Arguments) } else { Mode::Code }
     }
 
     /// Reads an argument that is not quoted.

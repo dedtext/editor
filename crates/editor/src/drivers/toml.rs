@@ -2,7 +2,7 @@
 
 use std::collections::HashSet;
 
-use lex::{Carried, Lang, Token};
+use lex::{Lang, Token};
 use ropey::Rope;
 use ui::code::{Completion, CompletionKind};
 
@@ -112,7 +112,7 @@ fn caret_role(
         let key = keys.next_back().map(|(_, name)| name.to_string()).or_else(|| key.clone());
         return Some((Role::Value { key }, caret_table));
     }
-    let in_array = matches!(line.starts, Carried::TomlArray { .. });
+    let in_array = !line.starts.is_code();
     let role = match line.before(start).map(|(_, c)| c) {
         None if in_array => Role::Bare,
         None => Role::Key { table: table.as_ref().map_or(usize::MAX, |(line, _)| *line) },
@@ -132,7 +132,7 @@ fn scan(
     key: &mut Option<String>,
     found: &mut Vec<Found>,
 ) {
-    let in_array = matches!(line.starts, Carried::TomlArray { .. } | Carried::TomlLong { .. });
+    let in_array = !line.starts.is_code();
     if !in_array && let Some(inner) = header(line) {
         for (range, name) in line.names(inner, NAME_CHARS) {
             let at = line.char(range.start);

@@ -102,6 +102,7 @@ fn card(
 ///
 /// A page is a document, light whatever the editor's theme, so the marks follow the light palette.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct MarkColors {
     pub current_ground: Color32,
     pub current_text: Color32,

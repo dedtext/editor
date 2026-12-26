@@ -5,14 +5,13 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
-use work::{End, Work};
-
 use crate::document::doc::binary_start;
 use crate::document::reload::{Reread, rereading};
 use crate::features::files::skeleton::Skeleton;
 use crate::filetype::{Kind, shared_extension};
 use crate::system::Limits;
 use crate::system::state::Layout;
+use crate::system::work::{self, End, Work};
 use crate::window::{Effect, Extension, Paths, Shared, Tabs, Window, thousands};
 use crate::workspace::FilePath;
 use crate::workspace::file_watch::FileWatcher;

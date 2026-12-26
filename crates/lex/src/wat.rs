@@ -1,13 +1,13 @@
 //! The WebAssembly text format, WAT, and the scripts of its test suite, WAST.
 
-use crate::{After, Carried, Lexer, Token};
+use crate::{After, Lexer, Mode, Token};
 
 impl Lexer<'_> {
-    pub(crate) fn wat(&mut self, carried: Carried) -> Carried {
-        if let Carried::Block { depth, .. } = carried {
+    pub(crate) fn wat(&mut self, mode: Mode) -> Mode {
+        if let Mode::Block { depth, .. } = mode {
             let depth = self.nested(0, b"(;", b";)", depth, Token::Comment);
             if depth > 0 {
-                return Carried::Block { depth, doc: false };
+                return Mode::Block { depth, doc: false };
             }
         }
         let mut after = After::Nothing;
@@ -25,7 +25,7 @@ impl Lexer<'_> {
                     self.at += 2;
                     let depth = self.nested(from, b"(;", b";)", 1, Token::Comment);
                     if depth > 0 {
-                        return Carried::Block { depth, doc: false };
+                        return Mode::Block { depth, doc: false };
                     }
                 }
                 // A string never spans lines, so one left open is colored to the end and carries nothing.
@@ -73,7 +73,7 @@ impl Lexer<'_> {
             }
             after = After::Nothing;
         }
-        Carried::Code
+        Mode::Code
     }
 
     /// Reads a run of the chars that WAT allows in a keyword, a name or a number.

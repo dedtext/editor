@@ -30,6 +30,7 @@ pub(crate) mod shells;
 pub(crate) mod state;
 pub(crate) mod storage;
 pub(crate) mod trash;
+pub(crate) mod work;
 
 pub(crate) use clipboard::{Clipboard, Clipping, Outcome, Pixels};
 pub(crate) use limits::Limits;

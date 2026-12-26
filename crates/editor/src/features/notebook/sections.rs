@@ -8,7 +8,7 @@ use ropey::Rope;
 use super::session::Run;
 use super::{Cell, Face, Mark};
 use crate::views::output::{ended_label, running_label};
-use lex::CellKind;
+use lex::notebook::CellKind;
 use ui::code::Spine;
 
 /// Reads the level of the heading that `cell` of `text` starts.

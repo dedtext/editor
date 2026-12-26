@@ -90,7 +90,7 @@ pub fn context<'a, T: Copy>(
 /// Shows the context menu of `response` and opens it where `open`.
 ///
 /// A key that offers its menu on a left click opens the menu so, a frame after the click.
-pub fn context_opening<'a, T: Copy>(
+pub(crate) fn context_opening<'a, T: Copy>(
     response: &Response,
     open: bool,
     groups: &[impl AsRef<[Action<'a, T>]>],

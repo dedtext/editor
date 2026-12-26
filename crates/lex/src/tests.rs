@@ -1,3 +1,4 @@
+use super::notebook::{CellKind, cells};
 use super::*;
 
 /// The fences that name the few languages that the cases fence.
@@ -19,13 +20,13 @@ fn fenced(word: &str) -> Option<Lang> {
 
 /// Lexes the sample of `lang` repeated to 20 MB within a second.
 ///
-/// It prints the milliseconds, the megabytes a second, the runs, the slowest line and the bytes of a [`Carried`].
+/// It prints the milliseconds, the megabytes a second, the runs, the slowest line and the bytes of a [`Mode`].
 /// Each test in `bench` calls it for one sample, and runs in release with the first command below.
 /// The second command runs the benchmark of a single language.
 ///
 /// ```sh
-/// cargo test --release -p editor-lex bench:: -- --ignored --nocapture
-/// cargo test --release -p editor-lex bench::go -- --exact --ignored --nocapture
+/// cargo test --release -p ded-lex bench:: -- --ignored --nocapture
+/// cargo test --release -p ded-lex bench::go -- --exact --ignored --nocapture
 /// ```
 pub(crate) fn bench(lang: Lang) {
     use std::time::{Duration, Instant};
@@ -38,19 +39,19 @@ pub(crate) fn bench(lang: Lang) {
         }
     }
     let start = Instant::now();
-    let (mut carried, mut runs, mut slowest) = (Carried::Code, 0, Duration::ZERO);
+    let (mut mode, mut runs, mut slowest) = (Mode::Code, 0, Duration::ZERO);
     for row in text.split('\n') {
         let at = Instant::now();
-        let (tokens, next) = line(lang, carried, row);
+        let (tokens, next) = lex_line(lang, mode, row);
         slowest = slowest.max(at.elapsed());
-        (carried, runs) = (next, runs + tokens.len());
+        (mode, runs) = (next, runs + tokens.len());
     }
     let elapsed = start.elapsed();
     let megabytes = text.len() as f64 / f64::from(1 << 20);
     let rate = megabytes / elapsed.as_secs_f64();
-    let size = std::mem::size_of::<Carried>();
+    let size = std::mem::size_of::<Mode>();
     println!(
-        "{lang:?}\t{megabytes:.0} MB\t{} ms\t{rate:.0} MB/s\t{runs} runs\tslowest line {slowest:?}\tcarried {size} bytes",
+        "{lang:?}\t{megabytes:.0} MB\t{} ms\t{rate:.0} MB/s\t{runs} runs\tslowest line {slowest:?}\tstate {size} bytes",
         elapsed.as_millis()
     );
     assert!(elapsed < Duration::from_secs(1), "{lang:?} lexed 20 MB in more than a second");
@@ -71,13 +72,13 @@ fn repeated(lang: Lang, unit: &str, size: usize) -> std::time::Duration {
     let text = unit.repeat(size / unit.len());
     let time = || {
         let start = std::time::Instant::now();
-        std::hint::black_box(line(lang, Carried::Code, &text));
+        std::hint::black_box(lex_line(lang, Mode::Code, &text));
         start.elapsed()
     };
     (0..3).map(|_| time()).min().unwrap_or_default()
 }
 
-// Run it with `cargo test --release -p editor-lex long_line -- --ignored --nocapture`.
+// Run it with `cargo test --release -p ded-lex long_line -- --ignored --nocapture`.
 #[test]
 #[ignore = "a benchmark, run alone in release"]
 fn the_time_to_lex_a_long_line_grows_with_its_length_alone() {
@@ -109,12 +110,12 @@ fn the_time_to_lex_a_long_line_grows_with_its_length_alone() {
 ///
 /// - `#![lang(Go)]` names the language of every case, and `#[lang(Csv)]` before a case or a line overrides it.
 /// - `"text" => [Keyword("if"), Number("1")]` lists the runs of a line that leaves code.
-/// - `"text" => ([Comment("/* a")], Block { depth: 1, doc: false })` also names the [`Carried`] state that it leaves.
+/// - `"text" => ([Comment("/* a")], Block { depth: 1, doc: false })` also names the [`Mode`] state that it leaves.
 /// - `(Code, "text")` lexes a line after the state that it names, rather than after the previous line.
 /// - `Keyword("a").at(3)` is a run that starts at byte 3, because its text also occurs earlier in the line.
 ///
 /// A line with its own language starts in code, and the lines after it keep that language. A state is written with
-/// the variants of [`Carried`] in scope. Each case runs alone, as in `cargo nextest run -p editor-lex go::tests::`.
+/// the variants of [`Mode`] in scope. Each case runs alone, as in `cargo nextest run -p ded-lex go::tests::`.
 macro_rules! cases {
     (#![lang $lang:tt] $($(#[lang $case:tt])? fn $name:ident() { $($lines:tt)* })*) => {
         $(
@@ -137,7 +138,7 @@ macro_rules! cases {
         $crate::tests::cases!(@lines $lines $text => $out $(, $($rest)*)?);
     };
     (@lines $lines:ident $text:literal => [$($runs:tt)*] $(, $($rest:tt)*)?) => {
-        $lines.line($text, &$crate::tests::cases!(@runs $($runs)*), $crate::Carried::Code);
+        $lines.line($text, &$crate::tests::cases!(@runs $($runs)*), $crate::Mode::Code);
         $crate::tests::cases!(@lines $lines $($($rest)*)?);
     };
     (@lines $lines:ident $text:literal => ([$($runs:tt)*], $state:expr $(,)?) $(, $($rest:tt)*)?) => {
@@ -150,7 +151,7 @@ macro_rules! cases {
     };
     (@state $state:expr) => {{
         #[allow(unused_imports)]
-        use $crate::Carried::*;
+        use $crate::Mode::*;
         $state
     }};
     (@lang ($lang:ident)) => {
@@ -197,31 +198,31 @@ impl std::fmt::Display for Run {
 /// The lines of a case in one language.
 pub(crate) struct Lines {
     lang: Lang,
-    carried: Carried,
+    mode: Mode,
     count: usize,
     failures: Vec<String>,
 }
 
 impl Lines {
     pub(crate) fn new(lang: Lang) -> Self {
-        Lines { lang, carried: Carried::Code, count: 0, failures: Vec::new() }
+        Lines { lang, mode: Mode::Code, count: 0, failures: Vec::new() }
     }
 
     /// Lexes the lines after this one in `lang`, starting in code.
     pub(crate) fn lang(&mut self, lang: Lang) {
-        (self.lang, self.carried) = (lang, Carried::Code);
+        (self.lang, self.mode) = (lang, Mode::Code);
     }
 
-    /// Lexes the next line after `carried`.
-    pub(crate) fn start(&mut self, carried: Carried) {
-        self.carried = carried;
+    /// Lexes the next line after `mode`.
+    pub(crate) fn start(&mut self, mode: Mode) {
+        self.mode = mode;
     }
 
     /// Lexes `text` and records a failure unless the runs are `runs` and the state that `text` leaves is `leaves`.
-    pub(crate) fn line(&mut self, text: &str, runs: &[Run], leaves: Carried) {
+    pub(crate) fn line(&mut self, text: &str, runs: &[Run], leaves: Mode) {
         self.count += 1;
         let mut tokens = Vec::new();
-        let next = line_into(self.lang, FENCES, self.carried, text, &mut tokens);
+        let next = lex_into(self.lang, FENCES, self.mode, text, &mut tokens);
         let found = placed(text, &tokens);
         let expected = runs.iter().map(Run::to_string).collect::<Vec<_>>().join(", ");
         if found != expected || next != leaves {
@@ -230,7 +231,7 @@ impl Lines {
                 self.count, self.lang,
             ));
         }
-        self.carried = next;
+        self.mode = next;
     }
 
     /// Fails with every failing line.
@@ -263,27 +264,27 @@ fn placed(text: &str, tokens: &[(Range<usize>, Token)]) -> String {
     runs.collect::<Vec<_>>().join(", ")
 }
 
-/// Each colored run of the line `text` in `lang`, after `carried`, by its text, and the state for the next line.
-pub(crate) fn lexed(lang: Lang, carried: Carried, text: &str) -> (Vec<(&str, Token)>, Carried) {
-    let (tokens, next) = line(lang, carried, text);
+/// Each colored run of the line `text` in `lang`, after `mode`, by its text, and the state for the next line.
+pub(crate) fn lexed(lang: Lang, mode: Mode, text: &str) -> (Vec<(&str, Token)>, Mode) {
+    let (tokens, next) = lex_line(lang, mode, text);
     (tokens.into_iter().map(|(range, token)| (&text[range], token)).collect(), next)
 }
 
 /// Each colored run of the line `text`, starting in code.
 pub(crate) fn runs(lang: Lang, text: &str) -> Vec<(&str, Token)> {
-    lexed(lang, Carried::Code, text).0
+    lexed(lang, Mode::Code, text).0
 }
 
-/// Colors the line `text` in `lang` after `carried`.
-pub(crate) fn colored_from(lang: Lang, carried: Carried, text: &str) -> (String, Carried) {
-    let (runs, next) = lexed(lang, carried, text);
+/// Colors the line `text` in `lang` after `mode`.
+pub(crate) fn colored_from(lang: Lang, mode: Mode, text: &str) -> (String, Mode) {
+    let (runs, next) = lexed(lang, mode, text);
     let runs = runs.into_iter().map(|(text, token)| format!("{text:?} {token:?}"));
     (runs.collect::<Vec<_>>().join(", "), next)
 }
 
 /// Colors the line `text`, starting in code, and quotes each run as its text and token.
 pub(crate) fn colored(lang: Lang, text: &str) -> String {
-    colored_from(lang, Carried::Code, text).0
+    colored_from(lang, Mode::Code, text).0
 }
 
 #[test]
@@ -291,14 +292,14 @@ fn every_sample_lexed_line_by_line_closes_what_it_opens() {
     for &lang in SAMPLED {
         let sample = sample(lang).unwrap_or_else(|| panic!("{lang:?} has no sample"));
         let end = |rows: &mut dyn Iterator<Item = &str>| {
-            rows.fold(Carried::Code, |carried, row| line(lang, carried, row).1)
+            rows.fold(Mode::Code, |mode, row| lex_line(lang, mode, row).1)
         };
         // Perl's sample ends after `__END__`, whose lines are data to the end of the file.
         // A Mermaid file ends inside its diagram.
         let closed = match lang {
-            Lang::Perl => Carried::Perl(perl::State::Data),
-            Lang::Mermaid => Carried::Mermaid(mermaid::FLOWCHART),
-            _ => Carried::Code,
+            Lang::Perl => Mode::Perl(perl::State::Data),
+            Lang::Mermaid => Mode::Mermaid(mermaid::FLOWCHART),
+            _ => Mode::Code,
         };
         assert_eq!(end(&mut sample.split('\n')), closed, "{lang:?}");
         assert_eq!(end(&mut sample.lines()), closed, "{lang:?} without its last newline");
@@ -307,18 +308,18 @@ fn every_sample_lexed_line_by_line_closes_what_it_opens() {
 
 #[test]
 fn a_line_lexed_from_any_char_after_any_state_keeps_its_runs_in_order_and_on_chars() {
-    use Carried::{C, JavaScript, Just, Lua, Ruby, Rust, Sql, Yaml};
+    use Mode::{C, JavaScript, Just, Lua, Ruby, Rust, Sql, Yaml};
     let mermaid = mermaid::starts();
     let js = [
-        Carried::Code,
+        Mode::Code,
         JavaScript(javascript::State::Block),
         JavaScript(javascript::State::Template { depth: 3 }),
     ];
-    let cases: [(Lang, &[Carried], &str); _] = [
+    let cases: [(Lang, &[Mode], &str); _] = [
         (
             Lang::C,
             &[
-                Carried::Code,
+                Mode::Code,
                 C(c::State::Block),
                 C(c::State::Line),
                 C(c::State::Quoted),
@@ -328,17 +329,17 @@ fn a_line_lexed_from_any_char_after_any_state_keeps_its_runs_in_order_and_on_cha
         ),
         (
             Lang::Go,
-            &[Carried::Code, Carried::BLOCK, Carried::Quoted { quote: b'`' }],
+            &[Mode::Code, Mode::BLOCK, Mode::Quoted { quote: b'`' }],
             "s := \"a \\\"b\\\" 東京\" + `c` /* d */ 0x1p-4 'é' // e",
         ),
         (
             Lang::Java,
-            &[Carried::Code, Carried::BLOCK, Carried::Quoted { quote: b'"' }],
+            &[Mode::Code, Mode::BLOCK, Mode::Quoted { quote: b'"' }],
             "s = \"a \\\"b\\\" 東京\" + \"\"\"c\"\"\" /* d */ 0x1p-4f 'é' @Ann non-sealed // e",
         ),
         (
             Lang::Json,
-            &[Carried::Code],
+            &[Mode::Code],
             r#"{"name": "caf\u00e9 – naïve ☕", "size": -1.25E-7, "ok": true, "odd": "\é"}"#,
         ),
         (Lang::JavaScript, &js, "b\", c)"),
@@ -351,7 +352,7 @@ fn a_line_lexed_from_any_char_after_any_state_keeps_its_runs_in_order_and_on_cha
         (
             Lang::Ruby,
             &[
-                Carried::Code,
+                Mode::Code,
                 Ruby(ruby::State::Block),
                 Ruby(ruby::State::Quoted { quote: b'"' }),
                 Ruby(ruby::State::Heredoc { terminator: 0, indented: true }),
@@ -361,7 +362,7 @@ fn a_line_lexed_from_any_char_after_any_state_keeps_its_runs_in_order_and_on_cha
         (
             Lang::Lua,
             &[
-                Carried::Code,
+                Mode::Code,
                 Lua(lua::State::Long { level: 1, comment: true }),
                 Lua(lua::State::Quoted { quote: b'\'' }),
             ],
@@ -370,7 +371,7 @@ fn a_line_lexed_from_any_char_after_any_state_keeps_its_runs_in_order_and_on_cha
         (
             Lang::Rust,
             &[
-                Carried::Code,
+                Mode::Code,
                 Rust(rust::State::Quoted),
                 Rust(rust::State::Raw { hashes: 2 }),
                 Rust(rust::State::Block { depth: 2 }),
@@ -380,7 +381,7 @@ fn a_line_lexed_from_any_char_after_any_state_keeps_its_runs_in_order_and_on_cha
         (
             Lang::Sql,
             &[
-                Carried::Code,
+                Mode::Code,
                 Sql(sql::State::Quoted),
                 Sql(sql::State::Block),
                 Sql(sql::State::Table { call: true }),
@@ -390,7 +391,7 @@ fn a_line_lexed_from_any_char_after_any_state_keeps_its_runs_in_order_and_on_cha
         (
             Lang::Yaml,
             &[
-                Carried::Code,
+                Mode::Code,
                 Yaml(yaml::State::Flow { depth: 2 }),
                 Yaml(yaml::State::Quoted { double: false, depth: 0 }),
                 Yaml(yaml::State::Block { indent: 1 }),
@@ -400,7 +401,7 @@ fn a_line_lexed_from_any_char_after_any_state_keeps_its_runs_in_order_and_on_cha
         (
             Lang::Just,
             &[
-                Carried::Code,
+                Mode::Code,
                 Just(just::State::Body),
                 Just(just::State::Quoted { quote: b'"', triple: false }),
                 Just(just::State::Quoted { quote: b'\'', triple: true }),
@@ -418,14 +419,14 @@ fn a_line_lexed_from_any_char_after_any_state_keeps_its_runs_in_order_and_on_cha
     ];
     for (lang, starts, text) in cases {
         for at in text.char_indices().map(|(at, _)| at).chain([text.len()]) {
-            for &carried in starts {
+            for &mode in starts {
                 let rest = &text[at..];
                 let mut end = 0;
-                for (range, _) in line(lang, carried, rest).0 {
+                for (range, _) in lex_line(lang, mode, rest).0 {
                     let fits = end <= range.start && range.start < range.end;
                     assert!(
                         fits && rest.get(range.clone()).is_some(),
-                        "{lang:?} {carried:?} {rest:?} {range:?}"
+                        "{lang:?} {mode:?} {rest:?} {range:?}"
                     );
                     end = range.end;
                 }
@@ -436,7 +437,7 @@ fn a_line_lexed_from_any_char_after_any_state_keeps_its_runs_in_order_and_on_cha
 
 #[test]
 fn the_carried_state_stays_small() {
-    assert_eq!(std::mem::size_of::<Carried>(), 40);
+    assert_eq!(std::mem::size_of::<Mode>(), 40);
     assert!(std::mem::size_of::<ruby::State>() <= 16);
     assert_eq!(std::mem::size_of::<css::State>(), 8);
 }
@@ -451,16 +452,16 @@ fn csv_rows_read_quotes_doubled_quotes_and_a_field_across_lines_and_keep_ragged_
         vec!["3"],
         vec!["open"],
     ];
-    assert_eq!(super::csv_rows(text), rows);
-    assert_eq!(super::csv_rows("an\"unfinished,\"\"\n"), [["an\"unfinished", ""]]);
-    assert!(super::csv_rows("").is_empty());
+    assert_eq!(csv::rows(text), rows);
+    assert_eq!(csv::rows("an\"unfinished,\"\"\n"), [["an\"unfinished", ""]]);
+    assert!(csv::rows("").is_empty());
 }
 
 #[test]
 fn csv_fields_from_give_each_rows_start_and_leave_a_row_open_at_the_end_for_the_text_after() {
     let text = "a,b\n\n\"two\nlines\",c\r\nd\n\"open,\ne";
     let mut fields = Vec::new();
-    let open = super::csv_fields_from(text, b',', false, |field, ends, row| {
+    let open = csv::fields_from(text, b',', false, |field, ends, row| {
         fields.push((field.into_owned(), ends, row));
     });
     let field = |s: &str, ends, row| (s.to_string(), ends, row);
@@ -473,10 +474,7 @@ fn csv_fields_from_give_each_rows_start_and_leave_a_row_open_at_the_end_for_the_
     ];
     assert_eq!((fields, open), (expected.to_vec(), Some(22)));
     let mut last = Vec::new();
-    assert_eq!(
-        super::csv_fields_from(&text[22..], b',', true, |f, e, r| last.push((f, e, r))),
-        None
-    );
+    assert_eq!(csv::fields_from(&text[22..], b',', true, |f, e, r| last.push((f, e, r))), None);
     assert_eq!(last, [("open,\ne".into(), true, 0)]);
 }
 
@@ -537,11 +535,11 @@ fn a_signature_spanning_lines_carries_its_parameters_into_the_lines_after_it() {
 
 #[test]
 fn a_triple_quoted_string_opened_on_one_line_colors_the_next() {
-    let (tokens, carried) = line(Lang::Python, Carried::Code, r#"x = 1  """A doc"#);
+    let (tokens, mode) = lex_line(Lang::Python, Mode::Code, r#"x = 1  """A doc"#);
     assert_eq!(tokens.last().map(|(_, t)| *t), Some(Token::String));
     assert_eq!(
-        carried,
-        Carried::Long {
+        mode,
+        Mode::Long {
             quote: b'"',
             nest: Nest::default(),
             doc: false,
@@ -550,21 +548,21 @@ fn a_triple_quoted_string_opened_on_one_line_colors_the_next() {
             quotes: 3
         }
     );
-    let (tokens, carried) = line(Lang::Python, carried, r#"def not \""" code""" + 1"#);
+    let (tokens, mode) = lex_line(Lang::Python, mode, r#"def not \""" code""" + 1"#);
     assert_eq!(
         tokens,
         [(0..20, Token::String), (21..22, Token::Operator), (23..24, Token::Number)]
     );
-    assert_eq!(carried, Carried::Code);
-    let (_, carried) = line(Lang::Toml, Carried::Code, "a = '''one");
-    assert_eq!(line(Lang::Toml, carried, r"two\'''").0, [(0..7, Token::String)]);
+    assert_eq!(mode, Mode::Code);
+    let (_, mode) = lex_line(Lang::Toml, Mode::Code, "a = '''one");
+    assert_eq!(lex_line(Lang::Toml, mode, r"two\'''").0, [(0..7, Token::String)]);
 }
 
 #[test]
 fn a_triple_quoted_formatted_string_colors_its_fields_on_every_line() {
-    let (_, carried) = line(Lang::Python, Carried::Code, r#"q = f""""#);
+    let (_, mode) = lex_line(Lang::Python, Mode::Code, r#"q = f""""#);
     let next = r#"  where id = {ident(x)} """ + 1"#;
-    let runs = line(Lang::Python, carried, next).0;
+    let runs = lex_line(Lang::Python, mode, next).0;
     assert_eq!(
         runs.into_iter().map(|(r, t)| format!("{:?} {t:?}", &next[r])).collect::<Vec<_>>(),
         [
@@ -609,16 +607,16 @@ fn closing_a_long_string_relexes_until_a_line_starts_as_it_did() {
 }
 
 /// Lexes the Markdown line `text` into runs and the next line's state.
-fn markdown(carried: Carried, text: &str) -> (Vec<(Range<usize>, Token)>, Carried) {
+fn markdown(mode: Mode, text: &str) -> (Vec<(Range<usize>, Token)>, Mode) {
     let mut tokens = Vec::new();
-    let carried = line_into(Lang::Markdown, FENCES, carried, text, &mut tokens);
-    (tokens, carried)
+    let mode = lex_into(Lang::Markdown, FENCES, mode, text, &mut tokens);
+    (tokens, mode)
 }
 
 #[test]
 fn a_fences_info_string_names_the_language_of_its_lines_by_its_first_word() {
-    let lang = |fence: &str| match markdown(Carried::Code, fence).1 {
-        Carried::Fence { lang, .. } => lang,
+    let lang = |fence: &str| match markdown(Mode::Code, fence).1 {
+        Mode::Fence { lang, .. } => lang,
         _ => None,
     };
     assert_eq!(lang("```py"), Some(Lang::Python));
@@ -632,33 +630,33 @@ fn a_fences_info_string_names_the_language_of_its_lines_by_its_first_word() {
 
 #[test]
 fn a_fenced_lines_runs_are_those_of_its_language() {
-    let fenced = markdown(Carried::Code, "  ```py").1;
+    let fenced = markdown(Mode::Code, "  ```py").1;
     for code in ["    def black(trade: European) -> Price:  # off", "x = f'{y}' + 1"] {
-        assert_eq!(markdown(fenced, code).0, line(Lang::Python, Carried::Code, code).0);
+        assert_eq!(markdown(fenced, code).0, lex_line(Lang::Python, Mode::Code, code).0);
     }
 }
 
 #[test]
 fn a_fenced_language_carries_its_state_from_line_to_line() {
-    let mut carried = markdown(Carried::Code, "```rust").1;
+    let mut mode = markdown(Mode::Code, "```rust").1;
     let mut runs = Vec::new();
     for code in ["/* a comment", "# still", "*/ fn f() {}"] {
-        let (tokens, next) = markdown(carried, code);
+        let (tokens, next) = markdown(mode, code);
         runs.push(tokens.into_iter().map(|(r, t)| (&code[r], t)).collect::<Vec<_>>());
-        carried = next;
+        mode = next;
     }
     assert_eq!(runs[1], [("# still", Token::Comment)]);
     assert_eq!(runs[2][0], ("*/", Token::Comment));
-    assert!(matches!(carried, Carried::Fence { inner: Carried::Code, .. }));
+    assert!(matches!(mode, Mode::Fence { inner: Mode::Code, .. }));
 }
 
 #[test]
 fn a_fenced_html_page_carries_its_script_from_line_to_line() {
-    let mut carried = markdown(Carried::Code, "```html").1;
+    let mut mode = markdown(Mode::Code, "```html").1;
     for code in ["<script>", "/* open"] {
-        carried = markdown(carried, code).1;
+        mode = markdown(mode, code).1;
     }
-    assert_eq!(markdown(carried, "still */").0, [(0..8, Token::Comment)]);
+    assert_eq!(markdown(mode, "still */").0, [(0..8, Token::Comment)]);
 }
 
 #[test]
@@ -699,22 +697,12 @@ fn a_notebooks_head_takes_the_banners_directly_around_its_marker() {
 
 // A title of `=` signs was read as metadata, since its words contain `=`, and the cell showed no title.
 #[test]
-fn a_markers_title_may_contain_equals_signs_and_its_metadata_is_kept_on_a_retitle() {
+fn a_markers_title_may_contain_equals_signs() {
     let titles: Vec<_> = cells("# %% ===== RNG =====\n#%% A [markdown] tags=[\"x\"]\n")
         .into_iter()
         .map(|c| c.3)
         .collect();
     assert_eq!(titles, ["===== RNG =====", "A"]);
-    assert_eq!(retitled("#%% A [markdown] tags=[\"x\"]", "B"), "# %% B [markdown] tags=[\"x\"]");
-}
-
-#[test]
-fn a_marker_changes_its_kind_and_keeps_its_title_and_metadata() {
-    let line = "#%% A [md] tags=[\"x\"]";
-    assert_eq!(rekinded(line, CellKind::Code), "# %% A tags=[\"x\"]");
-    assert_eq!(rekinded("# %% A", CellKind::Markdown), "# %% A [markdown]");
-    assert_eq!(rekinded("# %%", CellKind::Raw), "# %% [raw]");
-    assert_eq!(cells(&format!("{}\n", rekinded(line, CellKind::Raw)))[0].2, CellKind::Raw);
 }
 
 #[test]
@@ -847,20 +835,20 @@ fn the_width_of_indent_is_the_most_common_step_into_a_deeper_line() {
 
 #[test]
 fn a_line_of_prose_is_plain_and_is_not_a_requirement() {
-    assert!(!requirement_line("The tool shall be fast."));
-    assert!(!requirement_line("Requirements:"));
-    assert!(!requirement_line("- a list item"));
-    assert!(requirement_line("# This file was autogenerated by uv"));
-    assert!(requirement_line("requests"));
-    assert!(requirement_line("Django~=5.0"));
-    assert!(requirement_line("-e ."));
-    assert!(requirement_line("--extra-index-url https://example.com"));
+    assert!(!pip::is_requirement("The tool shall be fast."));
+    assert!(!pip::is_requirement("Requirements:"));
+    assert!(!pip::is_requirement("- a list item"));
+    assert!(pip::is_requirement("# This file was autogenerated by uv"));
+    assert!(pip::is_requirement("requests"));
+    assert!(pip::is_requirement("Django~=5.0"));
+    assert!(pip::is_requirement("-e ."));
+    assert!(pip::is_requirement("--extra-index-url https://example.com"));
 }
 
 #[test]
 fn a_rebase_command_before_only_blanks_is_a_keyword() {
     for text in ["pick ", "p\t ", "fixup -C "] {
-        let (tokens, _) = line(Lang::GitRebase, Carried::Code, text);
+        let (tokens, _) = lex_line(Lang::GitRebase, Mode::Code, text);
         assert_eq!(tokens.first().map(|(_, token)| *token), Some(Token::Keyword), "{text:?}");
     }
 }
@@ -868,7 +856,7 @@ fn a_rebase_command_before_only_blanks_is_a_keyword() {
 #[test]
 fn a_carriage_return_or_a_form_feed_parts_git_attributes() {
     for text in ["*.txt\rtext", "*.txt text\x0c-diff"] {
-        let (tokens, _) = line(Lang::GitAttributes, Carried::Code, text);
+        let (tokens, _) = lex_line(Lang::GitAttributes, Mode::Code, text);
         assert!(tokens.iter().any(|(_, token)| *token == Token::Key), "{text:?}");
     }
 }
@@ -876,7 +864,7 @@ fn a_carriage_return_or_a_form_feed_parts_git_attributes() {
 #[test]
 fn a_multibyte_char_literal_in_assembly_is_colored_whole() {
     for text in ["'é", "'é'", "'\\é'"] {
-        let (tokens, _) = line(Lang::Gas, Carried::Code, text);
+        let (tokens, _) = lex_line(Lang::Gas, Mode::Code, text);
         assert_eq!(tokens, [(0..text.len(), Token::String)], "{text:?}");
     }
 }

@@ -1,4 +1,4 @@
-use crate::{Carried, Fraction, Lexer, Token, name_byte, name_start};
+use crate::{Fraction, Lexer, Mode, Token, name_byte, name_start};
 
 /// The state that a line of Mermaid carries into the next.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
@@ -16,7 +16,7 @@ const LONGEST: usize = 32;
 
 /// Every state that a line may start in.
 #[cfg(test)]
-pub(crate) fn starts() -> Vec<Carried> {
+pub(crate) fn starts() -> Vec<Mode> {
     let diagrams = [
         Diagram::Unnamed,
         Diagram::Flowchart,
@@ -45,7 +45,7 @@ pub(crate) fn starts() -> Vec<Carried> {
     ];
     let opens = [Open::Nothing, Open::Front, Open::Directive, Open::Quoted];
     let states = diagrams.into_iter().flat_map(|diagram| opens.map(|open| State { diagram, open }));
-    states.map(Carried::Mermaid).chain([Carried::Code]).collect()
+    states.map(Mode::Mermaid).chain([Mode::Code]).collect()
 }
 
 /// The kind of a diagram.
@@ -112,8 +112,8 @@ enum Then {
 }
 
 impl State {
-    fn carried(self) -> Carried {
-        if self == State::default() { Carried::Code } else { Carried::Mermaid(self) }
+    fn mode(self) -> Mode {
+        if self == State::default() { Mode::Code } else { Mode::Mermaid(self) }
     }
 }
 
@@ -285,9 +285,9 @@ impl Diagram {
 }
 
 impl<'t> Lexer<'t> {
-    pub(crate) fn mermaid(&mut self, carried: Carried) -> Carried {
-        let mut state = match carried {
-            Carried::Mermaid(state) => state,
+    pub(crate) fn mermaid(&mut self, mode: Mode) -> Mode {
+        let mut state = match mode {
+            Mode::Mermaid(state) => state,
             _ => State::default(),
         };
         let text = self.text;
@@ -296,27 +296,27 @@ impl<'t> Lexer<'t> {
             Open::Front if trimmed == b"---" => {
                 self.mermaid_rule();
                 state.open = Open::Nothing;
-                return state.carried();
+                return state.mode();
             }
             Open::Front => {
                 // A block scalar does not span lines here, because a front matter is a few keys.
-                self.yaml(Carried::Code);
-                return state.carried();
+                self.yaml(Mode::Code);
+                return state.mode();
             }
             Open::Directive => {
                 if !self.mermaid_directive(0) {
-                    return state.carried();
+                    return state.mode();
                 }
             }
             Open::Quoted => {
                 if !self.closes(0, b"\"", Token::String) {
-                    return state.carried();
+                    return state.mode();
                 }
             }
             Open::Nothing if state.diagram == Diagram::Unnamed && trimmed == b"---" => {
                 self.mermaid_rule();
                 state.open = Open::Front;
-                return state.carried();
+                return state.mode();
             }
             Open::Nothing => {}
         }
@@ -343,7 +343,7 @@ impl<'t> Lexer<'t> {
                     if self.peek(2) == Some(b'{') {
                         if !self.mermaid_directive(from) {
                             state.open = Open::Directive;
-                            return state.carried();
+                            return state.mode();
                         }
                     } else {
                         self.color_rest(from, Token::Comment);
@@ -353,7 +353,7 @@ impl<'t> Lexer<'t> {
                     self.at += 1;
                     if !self.closes(from, b"\"", Token::String) {
                         state.open = Open::Quoted;
-                        return state.carried();
+                        return state.mode();
                     }
                 }
                 _ if link > 0 => {
@@ -382,7 +382,7 @@ impl<'t> Lexer<'t> {
                 b'[' | b'(' | b'{' if diagram.shapes() && !matches!(then, Then::Styled { .. }) => {
                     if !self.mermaid_shape() {
                         state.open = Open::Quoted;
-                        return state.carried();
+                        return state.mode();
                     }
                 }
                 // A `>` right after a name opens an asymmetric node, as in `a>Label]`.
@@ -468,7 +468,7 @@ impl<'t> Lexer<'t> {
                 _ => self.step(),
             }
         }
-        state.carried()
+        state.mode()
     }
 
     /// Reads the word at the cursor and returns its token.

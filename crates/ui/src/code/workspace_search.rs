@@ -62,6 +62,7 @@ impl Tally {
 
 /// The requests that a frame of the bar makes of the search.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Asks {
     /// The query or a toggle changed.
     pub changed: bool,

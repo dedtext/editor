@@ -2,7 +2,7 @@
 
 use std::borrow::Cow;
 
-use crate::{Carried, Lexer, Token};
+use crate::{Lexer, Mode, Token};
 
 /// The Lisp of a file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -196,31 +196,31 @@ impl Dialect {
 }
 
 impl<'t> Lexer<'t> {
-    pub(crate) fn lisp(&mut self, dialect: Dialect, carried: Carried) -> Carried {
-        match carried {
-            Carried::Lisp(State::Quoted) => {
+    pub(crate) fn lisp(&mut self, dialect: Dialect, mode: Mode) -> Mode {
+        match mode {
+            Mode::Lisp(State::Quoted) => {
                 let closed = self.string(b"\"", true);
                 self.push(0, Token::String);
                 if !closed {
-                    return carried;
+                    return mode;
                 }
             }
-            Carried::Lisp(State::Block { depth }) => {
+            Mode::Lisp(State::Block { depth }) => {
                 let depth = self.nested(0, b"#|", b"|#", depth, Token::Comment);
                 if depth > 0 {
-                    return Carried::Lisp(State::Block { depth });
+                    return Mode::Lisp(State::Block { depth });
                 }
             }
-            Carried::Lisp(State::Datum { depth }) => {
+            Mode::Lisp(State::Datum { depth }) => {
                 let depth = self.lisp_datum(0, dialect, depth);
                 if depth > 0 {
-                    return Carried::Lisp(State::Datum { depth });
+                    return Mode::Lisp(State::Datum { depth });
                 }
             }
             // Guile ends the comment that its shebang opens with a line of `!#`.
-            Carried::Code if dialect == Dialect::Scheme && self.text.starts_with(b"!#") => {
+            Mode::Code if dialect == Dialect::Scheme && self.text.starts_with(b"!#") => {
                 self.color_rest(0, Token::Comment);
-                return Carried::Code;
+                return Mode::Code;
             }
             _ => {}
         }
@@ -245,7 +245,7 @@ impl<'t> Lexer<'t> {
                     let closed = self.string(b"\"", true);
                     self.push(from, Token::String);
                     if !closed {
-                        return Carried::Lisp(State::Quoted);
+                        return Mode::Lisp(State::Quoted);
                     }
                 }
                 b'(' | b'[' | b'{' => {
@@ -282,7 +282,7 @@ impl<'t> Lexer<'t> {
                     }
                 }
                 b'#' => match self.lisp_hash(dialect, from) {
-                    Hash::Open(state) => return Carried::Lisp(state),
+                    Hash::Open(state) => return Mode::Lisp(state),
                     Hash::Data => {
                         data = true;
                         continue;
@@ -355,7 +355,7 @@ impl<'t> Lexer<'t> {
             }
             (head, data, after) = (false, false, After::Nothing);
         }
-        Carried::Code
+        Mode::Code
     }
 
     /// Reads a symbol from the cursor.

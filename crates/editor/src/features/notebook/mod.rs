@@ -11,7 +11,8 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use egui::{Key, KeyboardShortcut, Modifiers, Ui};
-use lex::{CellKind, name};
+use lex::notebook::CellKind;
+use marker::name;
 use ropey::Rope;
 use ui::Outcome as Face;
 use ui::code::{Band, CodeEditor, LineKey, Spine};
@@ -24,6 +25,7 @@ use crate::document::{Doc, DocId, Splice};
 use crate::filetype::{Kind, Outputs};
 use crate::focus::ViewId;
 use crate::system::Limits;
+use crate::system::work;
 use crate::system::{Revision, Seen};
 use crate::views::output::{self, Rich, RunOutputAction, running_label};
 use crate::window::{CodePress, Effect, Extension, Window};
@@ -36,6 +38,7 @@ pub(crate) use session::{Mark, Mode};
 pub(crate) mod cells;
 mod kernel;
 pub(crate) mod magic;
+mod marker;
 pub(crate) mod rich;
 pub(crate) mod saved;
 mod sections;
@@ -87,7 +90,7 @@ pub(crate) fn cells(text: &Rope) -> Vec<Cell> {
         false => rope.len_chars(),
     };
     let text = &String::from(text);
-    let (found, split) = (lex::cells(text), text.split('\n').collect::<Vec<_>>());
+    let (found, split) = (lex::notebook::cells(text), text.split('\n').collect::<Vec<_>>());
     let first = |k: usize| found.get(k).map_or(split.len(), |(_, head, ..)| head.start);
     let start = |k: usize| line(first(k));
     let cell = |(k, (marker, head, kind, title)): (usize, &(Option<_>, Range<_>, _, String))| {
@@ -224,7 +227,7 @@ fn cell_name(text: &Rope, cell: &Cell) -> String {
     let line = |at: usize| line(text, at) + 1;
     let (first, last) = (line(range.start), line(range.end));
     match (cell_title.is_empty(), first == last) {
-        (false, _) => cell_title,
+        (false, _) => cell_title.to_string(),
         (true, true) => format!("Line {first}"),
         (true, false) => format!("Lines {first}–{last}"),
     }

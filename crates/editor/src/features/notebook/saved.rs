@@ -23,6 +23,7 @@ use ui::Outcome as Face;
 
 use super::kernel::{Failure, PathStamp, Variable};
 use super::session::{Execution, Part};
+use crate::system::work;
 use crate::workspace::FilePath;
 
 /// An execution as a notebook saved it.

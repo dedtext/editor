@@ -9,13 +9,13 @@
 use std::path::Path;
 
 use ropey::Rope;
-use work::Work;
 
 use super::{Root, Tab, TabContent, Window};
 use crate::document::Doc;
 use crate::features::{browser, terminal};
 use crate::focus::{self, ViewId};
 use crate::system::desktop::{self, ScreenPoint, TabPictures, WindowOwner};
+use crate::system::work::{self, Work};
 use crate::views::preview;
 use crate::window::WindowId;
 use crate::window::directory::{self, Arrival, Handoff, Reply};

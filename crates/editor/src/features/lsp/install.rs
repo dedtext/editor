@@ -6,9 +6,8 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
-use work::{End, Stdin, Work};
-
 use crate::filetype::{self, Install};
+use crate::system::work::{self, End, Stdin, Work};
 
 use crate::features::lsp::LanguageServers;
 use crate::window::{Shared, Window};

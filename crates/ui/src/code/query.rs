@@ -53,7 +53,7 @@ impl Query {
     /// Searches `text` from byte `from` on for the spans of [`Query::spans`].
     ///
     /// The search sees the text before `from`, so an anchor or word boundary at `from` reads as in the whole text.
-    pub fn spans_from<'a>(
+    pub(crate) fn spans_from<'a>(
         &self,
         regex: &'a Regex,
         text: &'a str,

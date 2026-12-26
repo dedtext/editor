@@ -20,7 +20,7 @@ pub const COLORS: [Color32; 8] = [
 ];
 
 /// The names of [`COLORS`], in the same order.
-pub const COLOR_NAMES: [&str; 8] =
+pub(crate) const COLOR_NAMES: [&str; 8] =
     ["Red", "Orange", "Yellow", "Green", "Blue", "Purple", "Black", "White"];
 
 /// The widths of a line that a mark can be drawn in, in points of an image shown at its own size.
@@ -203,7 +203,7 @@ impl Shape {
     /// The other end of a line stays, as does the corner across from a moved corner. Shift keeps a line to steps of 45°
     /// and a rectangle or an oval in proportion. Option keeps the shape's center in place instead.
     #[must_use]
-    pub fn reshaped(&self, handle: usize, to: Pos2, modifiers: egui::Modifiers) -> Shape {
+    pub(crate) fn reshaped(&self, handle: usize, to: Pos2, modifiers: egui::Modifiers) -> Shape {
         let line = |a: Pos2, b: Pos2| {
             let (fixed, moved) = if handle == 0 { (b, a) } else { (a, b) };
             let anchor = if modifiers.alt { fixed.lerp(moved, 0.5) } else { fixed };
@@ -412,7 +412,7 @@ impl Sketch {
     }
 
     /// Whether a drag from `p` would move or reshape a mark.
-    pub fn grabs(&self, p: Pos2, scale: f32) -> bool {
+    pub(crate) fn grabs(&self, p: Pos2, scale: f32) -> bool {
         self.dot(p, scale).is_some() || self.grabbed_at(p, scale).is_some()
     }
 
@@ -704,6 +704,7 @@ pub(crate) fn select(
 
 /// The colors and the size of a selected mark's dots and outline, for a page that egui cannot draw over.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct SelectionLook {
     pub dot: Color32,
     /// The ring around each dot.
@@ -820,10 +821,11 @@ pub fn widths(ui: &mut Ui, chosen: usize) -> Option<usize> {
 }
 
 /// The colors that the picker of [`swatches`] keeps, newest first.
-pub const RECENT_COLORS: usize = 4;
+pub(crate) const RECENT_COLORS: usize = 4;
 
 /// A color picked among [`swatches`].
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct Pick {
     /// The color, or none for no color.
     pub color: Option<Color32>,

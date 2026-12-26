@@ -1,15 +1,15 @@
 use crate::clike::{Byte, CLike, Syntax};
-use crate::{Carried, Lexer, Token, conventional, name_byte};
+use crate::{Lexer, Mode, Token, conventional, name_byte};
 
 pub(crate) struct Java;
 
 impl CLike<'_> for Java {
     const SYNTAX: Syntax<'static> = Syntax { hex_float: true, extra: b"\"@", ..Syntax::C };
 
-    fn resume(&mut self, lexer: &mut Lexer<'_>, carried: Carried) -> Option<Carried> {
-        match carried {
-            Carried::Quoted { .. } => (!lexer.java_text(0)).then_some(carried),
-            _ => lexer.resume(self, carried),
+    fn resume(&mut self, lexer: &mut Lexer<'_>, mode: Mode) -> Option<Mode> {
+        match mode {
+            Mode::Quoted { .. } => (!lexer.java_text(0)).then_some(mode),
+            _ => lexer.resume(self, mode),
         }
     }
 
@@ -18,7 +18,7 @@ impl CLike<'_> for Java {
             b'"' if lexer.at(b"\"\"\"") => {
                 lexer.at += 3;
                 if !lexer.java_text(from) {
-                    return Byte::Open(Carried::Quoted { quote: b'"' });
+                    return Byte::Open(Mode::Quoted { quote: b'"' });
                 }
             }
             b'@' if lexer.peek(1).is_some_and(name_byte) => {
@@ -32,7 +32,7 @@ impl CLike<'_> for Java {
         Byte::Read
     }
 
-    fn name(&mut self, lexer: &mut Lexer<'_>, from: usize) -> Option<Carried> {
+    fn name(&mut self, lexer: &mut Lexer<'_>, from: usize) -> Option<Mode> {
         if let Some(token) = lexer.java_name() {
             lexer.push(from, token);
         }

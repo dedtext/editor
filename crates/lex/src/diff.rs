@@ -2,7 +2,7 @@
 //!
 //! An added line is a string, which is green, and a removed line is a module, the palette's nearest color to red.
 
-use crate::{Carried, Lexer, Token};
+use crate::{Lexer, Mode, Token};
 
 /// The starts of the lines that describe a file rather than change it.
 const HEADERS: &[&[u8]] = &[
@@ -25,7 +25,7 @@ const HEADERS: &[&[u8]] = &[
 ];
 
 impl Lexer<'_> {
-    pub(crate) fn diff(&mut self) -> Carried {
+    pub(crate) fn diff(&mut self) -> Mode {
         let text = self.text;
         if HEADERS.iter().any(|header| text.starts_with(header)) {
             self.color_rest(0, Token::Keyword);
@@ -37,7 +37,7 @@ impl Lexer<'_> {
         } else if text.starts_with(b"-") {
             self.color_rest(0, Token::Module);
         }
-        Carried::Code
+        Mode::Code
     }
 }
 

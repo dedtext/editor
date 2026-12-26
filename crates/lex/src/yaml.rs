@@ -1,4 +1,4 @@
-use crate::{Carried, Lexer, Token};
+use crate::{Lexer, Mode, Token};
 
 /// The state that a line of YAML carries into the next.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -12,38 +12,38 @@ pub enum State {
 }
 
 impl Lexer<'_> {
-    pub(crate) fn yaml(&mut self, carried: Carried) -> Carried {
+    pub(crate) fn yaml(&mut self, mode: Mode) -> Mode {
         let text = self.text;
         let indent = text.iter().take_while(|&&b| b == b' ').count();
-        let mut depth = match carried {
-            Carried::Yaml(State::Block { indent: content_indent }) => {
+        let mut depth = match mode {
+            Mode::Yaml(State::Block { indent: content_indent }) => {
                 if text.iter().all(u8::is_ascii_whitespace) {
-                    return carried;
+                    return mode;
                 }
                 // A document marker ends a block scalar that is not indented, as at the top of a document.
                 if indent >= content_indent && !(indent == 0 && document_marker(text)) {
                     self.at = text.len();
                     self.push(indent, Token::String);
-                    return carried;
+                    return mode;
                 }
-                return self.yaml(Carried::Code);
+                return self.yaml(Mode::Code);
             }
-            Carried::Yaml(State::Quoted { double, depth }) => {
+            Mode::Yaml(State::Quoted { double, depth }) => {
                 let closed = self.yaml_quoted(double);
                 self.push(0, Token::String);
                 if !closed {
-                    return carried;
+                    return mode;
                 }
                 depth
             }
-            Carried::Yaml(State::Flow { depth }) => depth,
+            Mode::Yaml(State::Flow { depth }) => depth,
             _ => 0,
         };
-        if carried == Carried::Code {
+        if mode == Mode::Code {
             if text.first() == Some(&b'%') {
                 self.at = text.len();
                 self.push(0, Token::Decorator);
-                return Carried::Code;
+                return Mode::Code;
             }
             if document_marker(text) {
                 self.at = 3;
@@ -96,7 +96,7 @@ impl Lexer<'_> {
                     let double = b == b'"';
                     if !self.yaml_quoted(double) {
                         self.push(from, Token::String);
-                        return Carried::Yaml(State::Quoted { double, depth });
+                        return Mode::Yaml(State::Quoted { double, depth });
                     }
                     let rest = text[self.at..].trim_ascii_start();
                     let key = rest.first() == Some(&b':')
@@ -124,9 +124,9 @@ impl Lexer<'_> {
             }
         }
         match (block, depth) {
-            (true, _) => Carried::Yaml(State::Block { indent: owner.map_or(0, |owner| owner + 1) }),
-            (false, 0) => Carried::Code,
-            (false, depth) => Carried::Yaml(State::Flow { depth }),
+            (true, _) => Mode::Yaml(State::Block { indent: owner.map_or(0, |owner| owner + 1) }),
+            (false, 0) => Mode::Code,
+            (false, depth) => Mode::Yaml(State::Flow { depth }),
         }
     }
 

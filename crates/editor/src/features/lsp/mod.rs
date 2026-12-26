@@ -29,11 +29,11 @@ use ui::code::{FootPart, Meaning, Severity};
 use crate::document::marks::{Semantic, ServerRunnable};
 use crate::document::{Config, doc};
 use crate::filetype::{self, Kind};
+use crate::system::work::{self, End, Job, Stdin, Work};
 use crate::system::{Limits, caches};
 use crate::workspace::FilePath;
 use crate::workspace::folders::ServerId;
 use crate::workspace::paths::title;
-use work::{End, Job, Stdin, Work};
 
 pub(crate) use servers::LanguageServers;
 

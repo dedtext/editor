@@ -1,5 +1,5 @@
 use crate::clike::{Byte, CLike, Pending, Syntax};
-use crate::{After, Carried, Fraction, Lexer, Token, name_byte};
+use crate::{After, Fraction, Lexer, Mode, Token, name_byte};
 
 /// A lexer of Zig.
 #[derive(Default)]
@@ -36,7 +36,7 @@ impl CLike<'_> for Zig {
         Byte::Read
     }
 
-    fn name(&mut self, lexer: &mut Lexer<'_>, from: usize) -> Option<Carried> {
+    fn name(&mut self, lexer: &mut Lexer<'_>, from: usize) -> Option<Mode> {
         let was = self.pending.at(lexer, from);
         let word = lexer.word();
         let token = match word {

@@ -14,7 +14,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use ui::welcome::Pick;
-use work::Work;
 
 use crate::features::browser;
 use crate::features::terminal;
@@ -26,6 +25,7 @@ use crate::system::state::{
     ClosedTerminal, Event, History, Layout, OpenWindow, Opened, RECENT_ROWS, Store, Tint,
     TintChoice,
 };
+use crate::system::work::{self, Work};
 use crate::system::{Revision, Seen};
 use crate::window::directory::{self, Arrival};
 use crate::window::{Command, Extensions, On, Root, Window, WindowId};

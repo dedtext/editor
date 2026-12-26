@@ -13,6 +13,7 @@ use crate::document::{Doc, Text, TextView};
 use crate::features::notebook::cells::PREVIEW as CELLS;
 use crate::features::notebook::session::Session;
 use crate::system::Limits;
+use crate::system::work;
 use crate::testing::{
     cell_text, click_on, completing, doc_text, dot_and_pick, draw_until, folder, frames,
     image_sizes, keyed, logged, opened, opened_in, picked, retype, selection, sent, until, window,
@@ -748,7 +749,7 @@ fn the_add_cell_box_shows_under_the_pointer_and_adds_a_code_cell_on_a_click() {
     screen.draw(ui::testing::click(left), |ui| app.draw(ui));
     let kinds: Vec<_> =
         app.tabs.doc(&app.at("n.py")).unwrap().cells().iter().map(|c| c.kind).collect();
-    assert_eq!(kinds, [lex::CellKind::Code, lex::CellKind::Code]);
+    assert_eq!(kinds, [lex::notebook::CellKind::Code, lex::notebook::CellKind::Code]);
 }
 
 #[test]

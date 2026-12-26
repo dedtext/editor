@@ -40,7 +40,7 @@ pub use inspection::{Cell, Value};
 mod tests;
 
 /// The bytes of a row.
-pub const ROW: u64 = 16;
+pub(crate) const ROW: u64 = 16;
 
 /// The bytes at the start of a selection that its [`Value`]s read at most.
 pub const LEAD: u64 = 8;

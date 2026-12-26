@@ -1,4 +1,4 @@
-use crate::{Carried, Fraction, Lexer, Token, name_byte};
+use crate::{Fraction, Lexer, Mode, Token, name_byte};
 
 /// The state that a line of Lua carries into the next.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -32,17 +32,17 @@ fn builtin(word: &str) -> bool {
 }
 
 impl Lexer<'_> {
-    pub(crate) fn lua(&mut self, carried: Carried) -> Carried {
-        match carried {
-            Carried::Lua(State::Long { level, comment }) => {
+    pub(crate) fn lua(&mut self, mode: Mode) -> Mode {
+        match mode {
+            Mode::Lua(State::Long { level, comment }) => {
                 let token = if comment { Token::Comment } else { Token::String };
                 if !self.lua_long_closes(0, level, token) {
-                    return carried;
+                    return mode;
                 }
             }
-            Carried::Lua(State::Quoted { quote }) => {
+            Mode::Lua(State::Quoted { quote }) => {
                 if let Some(open) = self.lua_string(0, quote) {
-                    return Carried::Lua(open);
+                    return Mode::Lua(open);
                 }
             }
             _ => {}
@@ -63,7 +63,7 @@ impl Lexer<'_> {
                     self.at += 2;
                     if let Some(level) = self.lua_long_opens() {
                         if !self.lua_long_closes(from, level, Token::Comment) {
-                            return Carried::Lua(State::Long { level, comment: true });
+                            return Mode::Lua(State::Long { level, comment: true });
                         }
                     } else {
                         // A comment of three dashes holds the annotations of the Lua language server.
@@ -73,13 +73,13 @@ impl Lexer<'_> {
                 }
                 b'[' if let Some(level) = self.lua_long_opens() => {
                     if !self.lua_long_closes(from, level, Token::String) {
-                        return Carried::Lua(State::Long { level, comment: false });
+                        return Mode::Lua(State::Long { level, comment: false });
                     }
                 }
                 b'"' | b'\'' => {
                     self.at += 1;
                     if let Some(open) = self.lua_string(from, b) {
-                        return Carried::Lua(open);
+                        return Mode::Lua(open);
                     }
                 }
                 b'0'..=b'9' => {
@@ -99,7 +99,7 @@ impl Lexer<'_> {
             }
             before = self.text[self.at - 1];
         }
-        Carried::Code
+        Mode::Code
     }
 
     /// Colors the name at `from`.

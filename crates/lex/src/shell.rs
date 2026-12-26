@@ -1,6 +1,6 @@
 //! Shell scripts (supports sh, bash and zsh).
 
-use crate::{Carried, Lexer, Token, name_byte, terminator_hash};
+use crate::{Lexer, Mode, Token, name_byte, terminator_hash};
 
 /// The state that a line of a shell script carries into the next.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -27,29 +27,29 @@ fn ends_word(b: u8) -> bool {
 }
 
 impl Lexer<'_> {
-    pub(crate) fn shell(&mut self, carried: Carried) -> Carried {
+    pub(crate) fn shell(&mut self, mode: Mode) -> Mode {
         // Whether the next word is a command's name, as at the start of a line or after `|`, `;` or `then`.
         let mut command = true;
-        match carried {
-            Carried::Shell(State::Heredoc { terminator, tabs }) => {
+        match mode {
+            Mode::Shell(State::Heredoc { terminator, tabs }) => {
                 let indent: &[u8] = if tabs { b"\t" } else { b"" };
                 return match self.heredoc_closes(terminator, indent) {
-                    true => Carried::Code,
-                    false => carried,
+                    true => Mode::Code,
+                    false => mode,
                 };
             }
-            Carried::Shell(State::Quoted { quote }) => {
+            Mode::Shell(State::Quoted { quote }) => {
                 let closed = if quote == b'"' {
                     self.shell_double(0)
                 } else {
                     self.closes(0, b"'", Token::String)
                 };
                 if !closed {
-                    return carried;
+                    return mode;
                 }
                 command = false;
             }
-            Carried::Shell(State::Continued) => command = false,
+            Mode::Shell(State::Continued) => command = false,
             _ => {}
         }
         // Whether a `for`, `select` or `case` awaits its `in`.
@@ -77,7 +77,7 @@ impl Lexer<'_> {
                 b'\\' if self.at + 1 == self.text.trim_ascii_end().len() => {
                     self.at = self.text.len();
                     if heredoc.is_none() {
-                        return Carried::Shell(State::Continued);
+                        return Mode::Shell(State::Continued);
                     }
                 }
                 b'\\' => {
@@ -88,14 +88,14 @@ impl Lexer<'_> {
                     self.at += 1;
                     command = false;
                     if !self.closes(from, b"'", Token::String) {
-                        return Carried::Shell(State::Quoted { quote: b'\'' });
+                        return Mode::Shell(State::Quoted { quote: b'\'' });
                     }
                 }
                 b'"' => {
                     self.at += 1;
                     command = false;
                     if !self.shell_double(from) {
-                        return Carried::Shell(State::Quoted { quote: b'"' });
+                        return Mode::Shell(State::Quoted { quote: b'"' });
                     }
                 }
                 b'$' if self.peek(1) == Some(b'\'') => {
@@ -222,7 +222,7 @@ impl Lexer<'_> {
                 }
             }
         }
-        heredoc.map_or(Carried::Code, Carried::Shell)
+        heredoc.map_or(Mode::Code, Mode::Shell)
     }
 
     /// Whether the word at the cursor's end closes a `case` pattern, as in `start)` or `a|b)`.

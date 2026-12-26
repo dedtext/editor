@@ -3,7 +3,7 @@
 //! A `<script>` is JavaScript, and a `<style>` is CSS, or SCSS or Less by its `lang`.
 //! Vue and Svelte also embed JavaScript in their interpolations and in the values of their directives.
 
-use crate::{Carried, Fences, Lang, Lexer, Token, css, javascript, line_into};
+use crate::{Fences, Lang, Lexer, Mode, Token, css, javascript, lex_into};
 
 /// The language of a file of HTML.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -40,9 +40,9 @@ pub enum Raw {
 }
 
 impl Lexer<'_> {
-    pub(crate) fn html(&mut self, dialect: Dialect, carried: Carried) -> Carried {
-        let mut state = match carried {
-            Carried::Html(state) => Some(state),
+    pub(crate) fn html(&mut self, dialect: Dialect, mode: Mode) -> Mode {
+        let mut state = match mode {
+            Mode::Html(state) => Some(state),
             _ => None,
         };
         loop {
@@ -52,10 +52,10 @@ impl Lexer<'_> {
                 }
                 Some(State::Tag { raw, quote }) => self.html_attributes(dialect, raw, quote),
                 Some(State::Script(inner)) => {
-                    self.html_raw(Raw::Script, inner.map(Carried::JavaScript))
+                    self.html_raw(Raw::Script, inner.map(Mode::JavaScript))
                 }
                 Some(State::Style(sheet, inner)) => {
-                    self.html_raw(Raw::Style(sheet), inner.map(Carried::Css))
+                    self.html_raw(Raw::Style(sheet), inner.map(Mode::Css))
                 }
                 Some(State::Braces { depth }) => match self.html_expression(dialect, depth) {
                     0 => self.html_text(dialect),
@@ -70,7 +70,7 @@ impl Lexer<'_> {
                 None => self.html_text(dialect),
             };
             if self.at >= self.text.len() {
-                return state.map_or(Carried::Code, Carried::Html);
+                return state.map_or(Mode::Code, Mode::Html);
             }
         }
     }
@@ -293,7 +293,7 @@ impl Lexer<'_> {
         let text =
             std::str::from_utf8(&self.text[from..end.min(self.text.len())]).unwrap_or_default();
         let mut runs = Vec::new();
-        line_into(Lang::JavaScript, Fences::default(), Carried::Code, text, &mut runs);
+        lex_into(Lang::JavaScript, Fences::default(), Mode::Code, text, &mut runs);
         self.tokens.extend(
             runs.into_iter().map(|(range, token)| (range.start + from..range.end + from, token)),
         );
@@ -302,7 +302,7 @@ impl Lexer<'_> {
     /// Lexes the text of a `<script>` or `<style>` in its own language.
     ///
     /// It returns the state where the line ends before the end tag, leaving the cursor at the end tag otherwise.
-    fn html_raw(&mut self, raw: Raw, inner: Option<Carried>) -> Option<State> {
+    fn html_raw(&mut self, raw: Raw, inner: Option<Mode>) -> Option<State> {
         let (lang, end): (Lang, &[u8]) = match raw {
             Raw::Script => (Lang::JavaScript, b"</script"),
             Raw::Style(css::Dialect::Css) => (Lang::Css, b"</style"),
@@ -315,7 +315,7 @@ impl Lexer<'_> {
         let until = close.map_or(self.text.len(), |at| from + at);
         let text = std::str::from_utf8(&self.text[from..until]).unwrap_or_default();
         let mut runs = Vec::new();
-        let left = line_into(lang, Fences::default(), inner.unwrap_or_default(), text, &mut runs);
+        let left = lex_into(lang, Fences::default(), inner.unwrap_or_default(), text, &mut runs);
         self.tokens.extend(
             runs.into_iter().map(|(range, token)| (range.start + from..range.end + from, token)),
         );
@@ -324,9 +324,9 @@ impl Lexer<'_> {
             return None;
         }
         Some(match (raw, left) {
-            (Raw::Script, Carried::JavaScript(inner)) => State::Script(Some(inner)),
+            (Raw::Script, Mode::JavaScript(inner)) => State::Script(Some(inner)),
             (Raw::Script, _) => State::Script(None),
-            (Raw::Style(sheet), Carried::Css(inner)) => State::Style(sheet, Some(inner)),
+            (Raw::Style(sheet), Mode::Css(inner)) => State::Style(sheet, Some(inner)),
             (Raw::Style(sheet), _) => State::Style(sheet, None),
         })
     }

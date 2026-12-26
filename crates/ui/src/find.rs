@@ -246,6 +246,7 @@ pub(crate) fn card_band(ui: &Ui) -> f32 {
 
 /// The requests of a [`row`] to the view that owns it on one frame.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Requests {
     /// Whether the query or a toggle changed, so the view searches again.
     pub search: bool,

@@ -608,7 +608,7 @@ fn open_sheet(
         NSURL::fileURLWithPath(&NSString::from_str(&crate::workspace::paths::native(start)));
     panel.setDirectoryURL(Some(&start));
     let (sender, answer) = std::sync::mpsc::channel();
-    let (waker, sheet) = (work::Waker::new(ctx), panel.clone());
+    let (waker, sheet) = (crate::system::work::Waker::new(ctx), panel.clone());
     let done = block2::RcBlock::new(move |response: NSModalResponse| {
         let url = if response == NSModalResponseOK { sheet.URL() } else { None };
         let path = url.and_then(|url| url.path()).map(|path| PathBuf::from(path.to_string()));

@@ -1,7 +1,7 @@
 //! Verilog and SystemVerilog.
 
 use crate::clike::{Byte, CLike, Syntax};
-use crate::{After, Carried, Lexer, Token, name_byte};
+use crate::{After, Lexer, Mode, Token, name_byte};
 
 #[derive(Default)]
 pub(crate) struct Verilog {
@@ -57,7 +57,7 @@ impl CLike<'_> for Verilog {
         Byte::Read
     }
 
-    fn name(&mut self, lexer: &mut Lexer<'_>, from: usize) -> Option<Carried> {
+    fn name(&mut self, lexer: &mut Lexer<'_>, from: usize) -> Option<Mode> {
         self.after = lexer.verilog_word(from, self.after);
         None
     }
@@ -68,7 +68,7 @@ impl CLike<'_> for Verilog {
     }
 
     /// A string may continue on the next line after a backslash.
-    fn string(&mut self, lexer: &mut Lexer<'_>, from: usize, _quote: u8) -> Option<Carried> {
+    fn string(&mut self, lexer: &mut Lexer<'_>, from: usize, _quote: u8) -> Option<Mode> {
         lexer.verilog_quoted(from)
     }
 }
@@ -77,8 +77,8 @@ impl Lexer<'_> {
     /// Colors the rest of a string after its opening quote from `from`.
     ///
     /// It returns a state only where the string is still open and a backslash ends the line.
-    fn verilog_quoted(&mut self, from: usize) -> Option<Carried> {
-        self.quoted_continues(from).then_some(Carried::Quoted { quote: b'"' })
+    fn verilog_quoted(&mut self, from: usize) -> Option<Mode> {
+        self.quoted_continues(from).then_some(Mode::Quoted { quote: b'"' })
     }
 
     /// Reads a name.

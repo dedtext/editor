@@ -2,7 +2,7 @@
 
 use std::ops::Range;
 
-use crate::{Carried, Lexer, Token};
+use crate::{Lexer, Mode, Token};
 
 /// The environments whose body is not TeX.
 const VERBATIM: &[&str] = &[
@@ -61,33 +61,33 @@ pub enum Math {
 }
 
 impl<'t> Lexer<'t> {
-    pub(crate) fn tex(&mut self, carried: Carried) -> Carried {
-        let mut open = match carried {
+    pub(crate) fn tex(&mut self, mode: Mode) -> Mode {
+        let mut open = match mode {
             // A blank line ends a paragraph, which math between delimiters cannot span, so a stray `$` colors one
             // paragraph at most.
-            Carried::Tex(State::Math(math))
+            Mode::Tex(State::Math(math))
                 if !matches!(math, Math::Environment(_)) && self.text.trim_ascii().is_empty() =>
             {
-                return Carried::Code;
+                return Mode::Code;
             }
-            Carried::Tex(state) => Some((state, 0)),
+            Mode::Tex(state) => Some((state, 0)),
             _ => None,
         };
         loop {
             open = match open {
                 None => match self.tex_code() {
                     Some(state) => Some(state),
-                    None => return Carried::Code,
+                    None => return Mode::Code,
                 },
                 Some((State::Math(math), from)) => {
                     if !self.tex_math(math, from) {
-                        return Carried::Tex(State::Math(math));
+                        return Mode::Tex(State::Math(math));
                     }
                     None
                 }
                 Some((State::Verbatim { env }, _)) => {
                     if !self.tex_verbatim(env) {
-                        return Carried::Tex(State::Verbatim { env });
+                        return Mode::Tex(State::Verbatim { env });
                     }
                     None
                 }

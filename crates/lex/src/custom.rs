@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::sync::{PoisonError, RwLock};
 
 use crate::clike::{CLike, Syntax};
-use crate::{Carried, Lang, Lexer, Token};
+use crate::{Lang, Lexer, Mode, Token};
 
 /// A lexer defined as data.
 #[derive(Debug, Clone, PartialEq)]
@@ -62,23 +62,23 @@ impl Scheme {
     }
 }
 
-/// The published schemes by the number in their [`Lang::Custom`].
+/// The schemes in use by the number in their [`Lang::Custom`].
 static SCHEMES: RwLock<Vec<(u8, Scheme)>> = RwLock::new(Vec::new());
 
-/// Replaces the published schemes and returns the lexer of each.
+/// Replaces every custom scheme of the process and returns the lexer of each.
 ///
 /// An unchanged scheme keeps its number. The number of a dropped scheme colors nothing until its reuse.
-pub fn publish(schemes: Vec<Scheme>) -> Vec<Option<Lang>> {
-    let mut published = SCHEMES.write().unwrap_or_else(PoisonError::into_inner);
+pub fn set_schemes(schemes: Vec<Scheme>) -> Vec<Option<Lang>> {
+    let mut current = SCHEMES.write().unwrap_or_else(PoisonError::into_inner);
     let mut fresh: Vec<(u8, Scheme)> = Vec::with_capacity(schemes.len());
     let mut langs = Vec::with_capacity(schemes.len());
     for scheme in schemes {
         let free = |id: &u8, among: &[(u8, Scheme)]| among.iter().all(|(used, _)| used != id);
-        let id = match published.iter().find(|(_, old)| *old == scheme) {
+        let id = match current.iter().find(|(_, old)| *old == scheme) {
             Some(&(id, _)) => Some(id),
             // The numbers of dropped schemes go last, because a text may still have one.
             None => (0..=u8::MAX)
-                .find(|id| free(id, &fresh) && free(id, &published))
+                .find(|id| free(id, &fresh) && free(id, &current))
                 .or_else(|| (0..=u8::MAX).find(|id| free(id, &fresh))),
         };
         langs.push(id.map(Lang::Custom));
@@ -86,7 +86,7 @@ pub fn publish(schemes: Vec<Scheme>) -> Vec<Option<Lang>> {
             fresh.push((id, scheme));
         }
     }
-    *published = fresh;
+    *current = fresh;
     langs
 }
 
@@ -102,7 +102,7 @@ impl<'s> CLike<'s> for Words<'s> {
         &self.0.classes
     }
 
-    fn name(&mut self, lexer: &mut Lexer<'_>, from: usize) -> Option<Carried> {
+    fn name(&mut self, lexer: &mut Lexer<'_>, from: usize) -> Option<Mode> {
         if let Some(&token) = self.0.words.get(lexer.word_bytes()) {
             lexer.push(from, token);
         }
@@ -111,11 +111,11 @@ impl<'s> CLike<'s> for Words<'s> {
 }
 
 impl Lexer<'_> {
-    pub(crate) fn custom(&mut self, id: u8, carried: Carried) -> Carried {
+    pub(crate) fn custom(&mut self, id: u8, mode: Mode) -> Mode {
         let schemes = SCHEMES.read().unwrap_or_else(PoisonError::into_inner);
         match schemes.iter().find(|(at, _)| *at == id) {
-            Some((_, scheme)) => self.scan(Words(scheme), carried),
-            None => Carried::Code,
+            Some((_, scheme)) => self.scan(Words(scheme), mode),
+            None => Mode::Code,
         }
     }
 }
@@ -123,7 +123,7 @@ impl Lexer<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::line;
+    use crate::lex_line;
 
     fn scheme(marks: Marks<'_>) -> Scheme {
         let words = [("let", Token::Keyword), ("int", Token::Type)];
@@ -133,9 +133,9 @@ mod tests {
     #[test]
     fn a_scheme_colors_its_words_comments_strings_and_numbers() {
         let marks = Marks { line: "--", block: ["{-", "-}"], nests: true, quotes: "\"" };
-        let [Some(lang)] = publish(vec![scheme(marks)])[..] else { panic!() };
+        let [Some(lang)] = set_schemes(vec![scheme(marks)])[..] else { panic!() };
         let text = r#"let x: int = "a" -- note"#;
-        let (tokens, carried) = line(lang, Carried::Code, text);
+        let (tokens, mode) = lex_line(lang, Mode::Code, text);
         let runs: Vec<_> = tokens.iter().map(|(r, t)| (&text[r.clone()], *t)).collect();
         assert_eq!(
             runs,
@@ -146,19 +146,19 @@ mod tests {
                 ("-- note", Token::Comment)
             ]
         );
-        assert_eq!(carried, Carried::Code);
-        let (_, carried) = line(lang, Carried::Code, "{- a {- b -}");
-        assert_eq!(carried, Carried::Block { depth: 1, doc: false });
-        assert_eq!(line(lang, Carried::Code, "x = 1.5").0, [(4..7, Token::Number)]);
+        assert_eq!(mode, Mode::Code);
+        let (_, mode) = lex_line(lang, Mode::Code, "{- a {- b -}");
+        assert_eq!(mode, Mode::Block { depth: 1, doc: false });
+        assert_eq!(lex_line(lang, Mode::Code, "x = 1.5").0, [(4..7, Token::Number)]);
     }
 
     #[test]
     fn an_equal_scheme_keeps_its_lexer_and_a_dropped_one_colors_nothing() {
         let marks = |line| Marks { line, ..Marks::default() };
-        let first = publish(vec![scheme(marks("#")), scheme(marks(";"))]);
-        let second = publish(vec![scheme(marks("#"))]);
+        let first = set_schemes(vec![scheme(marks("#")), scheme(marks(";"))]);
+        let second = set_schemes(vec![scheme(marks("#"))]);
         assert_eq!(second[0], first[0]);
-        assert_eq!(line(first[1].unwrap(), Carried::Code, "let ; x").0, []);
+        assert_eq!(lex_line(first[1].unwrap(), Mode::Code, "let ; x").0, []);
     }
 
     #[test]

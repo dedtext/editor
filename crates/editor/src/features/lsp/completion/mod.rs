@@ -10,12 +10,12 @@ use std::sync::Arc;
 use ropey::Rope;
 use serde_json::Value;
 use ui::code::{Completion, CompletionCause, Completions, in_name};
-use work::Work;
 
 use crate::document::{Doc, doc};
 use crate::features::lsp::LanguageServers;
 use crate::filetype::complete;
 use crate::focus::ViewId;
+use crate::system::work::Work;
 use crate::window::{Tabs, Window};
 use crate::workspace::FilePath;
 

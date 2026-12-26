@@ -1,0 +1,38 @@
+#!/usr/bin/env python3
+"""Draws a staged session of a coding agent, then waits until its terminal closes."""
+import os, select, signal, sys
+def out(s): sys.stdout.write(s); sys.stdout.flush()
+B, D, R, G, X, C = "\x1b[1m", "\x1b[90m", "\x1b[31m", "\x1b[32m", "\x1b[0m", "\x1b[34m"
+if sys.argv[1:] == ["tiles"]:
+    out("\x1b]0;✳ Caching the map tiles\a\x1b[2J\x1b[H● May I add a dependency?\n")
+    # A bell marks only a tab that is not seen, so it rings until the terminal closes.
+    while not select.select([sys.stdin], [], [], 0.5)[0]: out("\a")
+else:
+    def draw(*_):
+        """Fills the terminal, with the prompt between two rules on its last lines."""
+        width, height = os.get_terminal_size()
+        rule = D + "─" * width + X
+        out("\x1b[2J\x1b[H" + f"""{D}❯{X} {B}Late ferries show up on the wrong day.{X}
+
+● I'll look at how the board groups its sailings.
+
+  {B}Read{X} src/departures.ts
+
+● The day comes from the UTC time, so a sailing
+  at 00:20 lands on the day before. I'll use the
+  date at the port instead.
+
+  {B}Edit{X} {C}src/departures.ts{X}
+  {D}4{X} {R}- (s) => s.leaves.slice(0, 10){X}
+  {D}4{X} {G}+ (s) => localDay(s.leaves, port.zone){X}
+
+  {B}Run{X} npm test
+  {G}✓{X} 24 tests passed
+
+● Late sailings now sit under the right day. I
+  also added a test for a port ahead of UTC.""")
+        out(f"\x1b[{height - 2};1H{rule}\x1b[{height};1H{rule}\x1b[{height - 1};1H❯ ")
+    signal.signal(signal.SIGWINCH, draw)
+    out("\x1b]0;✳ Fixing late sailings\a\x1b[?1049h")
+    draw()
+while sys.stdin.readline(): pass

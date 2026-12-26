@@ -4,6 +4,7 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
+publish = false
 description = "A simple, fast, full-featured code editor."
 
 [lints]
@@ -14,10 +15,9 @@ name = "ded"
 path = "src/main.rs"
 
 [dependencies]
-editor-dissect = { workspace = true }
-editor-lex = { workspace = true }
-editor-ui = { workspace = true }
-editor-work = { workspace = true }
+dissect = { workspace = true }
+lex = { workspace = true }
+ui = { workspace = true }
 
 anyhow = { workspace = true }
 clap = { workspace = true }
@@ -83,10 +83,9 @@ gtk = { workspace = true, optional = true }
 webkit2gtk = { workspace = true, optional = true }
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_Storage_FileSystem"] }
+windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_JobObjects", "Win32_System_Threading"] }
 
 
 [dev-dependencies]
-editor-dissect = { workspace = true, features = ["testing"] }
-editor-ui = { workspace = true, features = ["testing"] }
-editor-work = { workspace = true, features = ["testing"] }
+dissect = { workspace = true, features = ["testing"] }
+ui = { workspace = true, features = ["testing"] }

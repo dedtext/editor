@@ -31,6 +31,9 @@ const EXTENSION: &str = ".play.ded";
 /// The window's size in points, which `size` changes.
 const SIZE: Vec2 = egui::vec2(1100.0, 760.0);
 
+/// The radius in points of the corners of a macOS window that has no toolbar.
+const CORNER_RADIUS: f32 = 16.0;
+
 /// Plays the script at `script` in `theme`, saving its shots and their captions in `out`.
 pub(crate) fn run(script: &Path, theme: &str, out: &Path) -> Result<()> {
     let text = std::fs::read_to_string(script)
@@ -101,6 +104,9 @@ fn drive(
         cc.egui_ctx.add_font_provider(std::sync::Arc::new(fonts));
         let mut app = Root::new(&cc.egui_ctx, vec![opened], backups);
         app.window.shared.platform.reveal = Box::new(|_| {});
+        // The harness has no window to measure, so the corners are round once `window windowed` asks for one.
+        app.window.shared.platform.corner_radius =
+            |ctx| ctx.input(|i| i.viewport().fullscreen == Some(false)).then_some(CORNER_RADIUS);
         let deadline = std::time::Instant::now() + Duration::from_secs(10);
         let store = Store::open(&cc.egui_ctx, storage::settings(), deadline);
         app.window.shared.settings = Settings::new(store);

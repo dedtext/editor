@@ -111,7 +111,7 @@ pub(super) fn phantoms(ui: &Ui, editor: &CodeEditor, chars: Range<usize>) -> Vec
 /// Lays out a hint's `label` in the colors of `ink` and of the language `lang`.
 fn label_job(ink: &HintInk, lang: Option<lex::Lang>, label: &str) -> LayoutJob {
     let tokens = match lang.filter(|_| ink.colors_names()) {
-        Some(lang) => lex::line(lang, lex::Carried::default(), label).0,
+        Some(lang) => lex::line(lang, lex::LineState::default(), label).0,
         None => Vec::new(),
     };
     let token_at = |byte| tokens.iter().find(|(range, _)| range.contains(&byte)).map(|(_, t)| *t);

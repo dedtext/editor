@@ -684,7 +684,7 @@ impl Rewrite {
     fn csv_rows(&mut self, lines: &[&str], header: Option<&str>) -> Vec<Vec<String>> {
         let mut text = header.map(|header| format!("{header}\n")).unwrap_or_default();
         text.push_str(&lines.join("\n"));
-        lex::csv_rows(&text)
+        lex::csv::rows(&text)
             .into_iter()
             .filter(|row| row.iter().any(|cell| !cell.trim().is_empty()))
             .map(|row| row.iter().map(|cell| self.inline(cell.trim())).collect())

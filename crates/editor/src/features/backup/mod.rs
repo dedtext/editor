@@ -29,10 +29,9 @@ use serde_json::{Value, json};
 use crate::document::Doc;
 use crate::document::doc::Stamp;
 use crate::system::storage::hash;
+use crate::system::work::{self, End, Work};
 use crate::workspace::FilePath;
 use crate::workspace::paths::untitled;
-
-use work::{End, Work};
 
 /// The seconds of pause in the edits of a dirty file after which its backup is written.
 const BACKUP: f64 = 2.0;

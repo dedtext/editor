@@ -110,7 +110,7 @@ pub fn focused(ctx: &egui::Context, id: Id) -> bool {
 }
 
 /// Gives the keys back to the window that is drawing now.
-pub fn give_back_keys(ctx: &egui::Context) {
+pub(crate) fn give_back_keys(ctx: &egui::Context) {
     ctx.send_viewport_cmd(ViewportCommand::Focus);
 }
 

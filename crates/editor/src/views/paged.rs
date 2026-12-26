@@ -3,7 +3,7 @@
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
-use work::Work;
+use crate::system::work::Work;
 
 /// The pages read so far by their index.
 pub(crate) struct PageCache<T> {

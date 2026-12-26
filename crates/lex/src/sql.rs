@@ -1,4 +1,4 @@
-use crate::{Carried, Lexer, Token, lowered, name_byte};
+use crate::{Lexer, Mode, Token, lowered, name_byte};
 
 /// The state that a line of SQL carries into the next.
 ///
@@ -22,22 +22,22 @@ type Expected = Option<bool>;
 const LONGEST: usize = 20;
 
 impl Lexer<'_> {
-    pub(crate) fn sql(&mut self, carried: Carried) -> Carried {
-        match carried {
-            Carried::Sql(State::Quoted) => {
+    pub(crate) fn sql(&mut self, mode: Mode) -> Mode {
+        match mode {
+            Mode::Sql(State::Quoted) => {
                 let closed = self.sql_string();
                 self.push(0, Token::String);
                 if !closed {
-                    return carried;
+                    return mode;
                 }
             }
-            Carried::Sql(State::Block) if !self.closes(0, b"*/", Token::Comment) => {
-                return carried;
+            Mode::Sql(State::Block) if !self.closes(0, b"*/", Token::Comment) => {
+                return mode;
             }
             _ => {}
         }
-        let mut expected = match carried {
-            Carried::Sql(State::Table { call }) => Some(call),
+        let mut expected = match mode {
+            Mode::Sql(State::Table { call }) => Some(call),
             _ => None,
         };
         while let Some(b) = self.peek(0) {
@@ -59,7 +59,7 @@ impl Lexer<'_> {
                     let closed = self.sql_string();
                     self.push(from, Token::String);
                     if !closed {
-                        return Carried::Sql(State::Quoted);
+                        return Mode::Sql(State::Quoted);
                     }
                     expected = None;
                 }
@@ -84,7 +84,7 @@ impl Lexer<'_> {
                 b'/' if self.peek(1) == Some(b'*') => {
                     self.at += 2;
                     if !self.closes(from, b"*/", Token::Comment) {
-                        return Carried::Sql(State::Block);
+                        return Mode::Sql(State::Block);
                     }
                 }
                 b'$' | b'@' | b':' => {
@@ -102,7 +102,7 @@ impl Lexer<'_> {
                 }
             }
         }
-        expected.map_or(Carried::Code, |call| Carried::Sql(State::Table { call }))
+        expected.map_or(Mode::Code, |call| Mode::Sql(State::Table { call }))
     }
 
     /// Colors the name that ends here as a table where one is `expected` and returns whether another table follows.
@@ -216,7 +216,7 @@ mod tests {
     use super::State;
     use crate::tests::cases;
     use crate::tests::colored;
-    use crate::{Carried, Lang, Token, line};
+    use crate::{Lang, Mode, Token, lex_line};
 
     #[test]
     fn the_name_after_from_join_into_update_and_table_is_a_table() {
@@ -239,25 +239,25 @@ mod tests {
 
     #[test]
     fn a_table_is_carried_to_the_next_line_past_a_comment() {
-        let (_, carried) = line(Lang::Sql, Carried::Code, "SELECT * FROM -- the users");
-        assert_eq!(carried, Carried::Sql(State::Table { call: true }));
-        assert_eq!(line(Lang::Sql, carried, ""), (Vec::new(), carried));
-        let (tokens, next) = line(Lang::Sql, carried, "  users WHERE");
+        let (_, mode) = lex_line(Lang::Sql, Mode::Code, "SELECT * FROM -- the users");
+        assert_eq!(mode, Mode::Sql(State::Table { call: true }));
+        assert_eq!(lex_line(Lang::Sql, mode, ""), (Vec::new(), mode));
+        let (tokens, next) = lex_line(Lang::Sql, mode, "  users WHERE");
         assert_eq!(tokens, [(2..7, Token::Type), (8..13, Token::Keyword)]);
-        assert_eq!(next, Carried::Code);
-        let (tokens, _) = line(Lang::Sql, Carried::Sql(State::Table { call: false }), "t(a)");
+        assert_eq!(next, Mode::Code);
+        let (tokens, _) = lex_line(Lang::Sql, Mode::Sql(State::Table { call: false }), "t(a)");
         assert_eq!(tokens, [(0..1, Token::Type)]);
     }
 
     #[test]
     fn an_empty_line_carries_what_it_was_given() {
-        for carried in [
-            Carried::Code,
-            Carried::Sql(State::Quoted),
-            Carried::Sql(State::Block),
-            Carried::Sql(State::Table { call: false }),
+        for mode in [
+            Mode::Code,
+            Mode::Sql(State::Quoted),
+            Mode::Sql(State::Block),
+            Mode::Sql(State::Table { call: false }),
         ] {
-            assert_eq!(line(Lang::Sql, carried, ""), (Vec::new(), carried));
+            assert_eq!(lex_line(Lang::Sql, mode, ""), (Vec::new(), mode));
         }
     }
 

@@ -3,7 +3,8 @@
 use std::sync::Arc;
 
 use ui::code::{FindRequests, FindResults, Found, ReplaceAll, Search};
-use work::Work;
+
+use crate::system::work::Work;
 
 /// The runs of what one view's find requests, and the results that arrived.
 #[derive(Default)]

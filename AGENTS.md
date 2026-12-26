@@ -3,7 +3,7 @@
 ## Contributing
 
 README.md is a guide to installing and using the editor.  
-Agents may never edit README.md. README.md must only be authored by humans.
+Agents may never edit README.md or CONTRIBUTING.md. Both must only be authored by humans.
 
 [crates/ui/AGENTS.md](crates/ui/AGENTS.md) defines the design rules that the `ui` crate's atoms draw.
 
@@ -42,6 +42,7 @@ what it draws under `tmp/shots/NAME/`. [shots/AGENTS.md](shots/AGENTS.md) lists 
   - A script written for one check goes in `shots/scratch/`, which git ignores, and plays as `scripts/shoot scratch/NAME`.
     Its folder of files to open is `shots/scratch/NAME/`.
   - Commit a script or a shot only when asked.
+  - `scripts/shoot-readme` draws the README's screenshot, `docs/ded.png`, from the sample projects of `shots/readme/`.
 
 ### Worktrees
 
@@ -60,7 +61,7 @@ Commit message must be one line (max 80 chars).
   - `type(scope): ` and a sentence saying what the change does
   - no body and no attribution trailer such as `Co-Authored-By`.
   - The type is one of `feat`, `fix`, `perf`, `refactor`, `docs`, `test` or `chore`.
-  - The scope is the crate that it changes, `editor`, `ui`, `lex`, `dissect` or `work`.
+  - The scope is the crate that it changes, `editor`, `ui`, `lex` or `dissect`.
 
 ### Licenses
 
@@ -128,7 +129,7 @@ When implementing a new feature, try to reuse the existing capabilities and stru
 | **Table** | A builtin list of rows in the binary, each row plain data and hooks into drivers | `filetypes!`, `commands!`, `lexers!`, `crates/ui/themes/` |
 | **Preferences** | A person's choices, as JSON files with comments in the settings folder, which change the rows of tables | `system/preferences.rs` |
 | **Store** | A state that outlasts a window, read off the frame and changed by idempotent changes | `system/state.rs` |
-| **Work** | A job off the render loop | `work` |
+| **Work** | A job off the render loop | `system/work/` |
 | **Effect** | A request that a view or a feature makes and the window carries out | `window/` |
 
 ### Preferences

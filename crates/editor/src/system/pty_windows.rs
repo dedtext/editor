@@ -2,6 +2,8 @@
 
 use std::process::Command;
 
+use crate::system::work;
+
 /// Whether a new build can go on reading a shell of this one.
 pub(crate) const OUTLIVES_RESTART: bool = false;
 

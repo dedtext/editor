@@ -1,9 +1,10 @@
 [package]
-name = "editor-lex"
-version.workspace = true
+name = "ded-lex"
+version = "0.1.0"
 edition.workspace = true
 rust-version.workspace = true
 license = "MIT OR Apache-2.0"
+repository.workspace = true
 description = "Fast, low-memory syntax highlighting for very large files."
 
 [lints.clippy]
@@ -15,5 +16,4 @@ todo = "deny"
 unimplemented = "deny"
 
 [lib]
-name = "lex"
 doctest = false

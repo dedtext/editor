@@ -15,9 +15,9 @@ use std::time::{Duration, Instant};
 use regex::Regex;
 use ropey::Rope;
 use ui::code::Query;
-use work::Job;
 
 use crate::document::Position;
+use crate::system::work::Job;
 use crate::workspace::FilePath;
 use crate::workspace::{files, paths};
 

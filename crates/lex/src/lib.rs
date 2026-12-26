@@ -3,7 +3,6 @@
 //! The state at the start of a line is carried from the line before. An edit lexes again from its first changed line
 //! until a line starts in the same state and has the same text.
 
-use std::borrow::Cow;
 use std::convert::Infallible;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::ops::Range;
@@ -66,11 +65,12 @@ macro_rules! lexers {
         [$(($template:ident $host:ident [$($template_file:literal)+] $template_bench:ident))*]
     ) => {
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+        #[non_exhaustive]
         pub enum Lang {
             $($(#[$doc])* $lang,)*
             /// Template languages like handlebars or pug
             Template(Template, Host),
-            /// A published [`Scheme`] by its number.
+            /// A [`custom::Scheme`] by its number.
             Custom(u8),
         }
 
@@ -84,15 +84,15 @@ macro_rules! lexers {
         }
 
         impl Lexer<'_> {
-            /// Lexes the line as `lang` after the state `carried`, and returns the state for the next line.
-            fn lex(&mut self, lang: Lang, carried: Carried) -> Carried {
+            /// Lexes the line as `lang` after the state `mode`, and returns the state for the next line.
+            fn lex(&mut self, lang: Lang, mode: Mode) -> Mode {
                 match lang {
                     $(Lang::$lang => {
-                        let ($l, $c) = (self, carried);
+                        let ($l, $c) = (self, mode);
                         $lex
                     })*
-                    Lang::Template(template, host) => self.template(template, host, carried),
-                    Lang::Custom(id) => self.custom(id, carried),
+                    Lang::Template(template, host) => self.template(template, host, mode),
+                    Lang::Custom(id) => self.custom(id, mode),
                 }
             }
         }
@@ -143,11 +143,12 @@ macro_rules! lexers {
 // === Shared lexers ===
 pub mod ansi;
 mod clike;
-mod custom;
+pub mod csv;
+pub mod custom;
 pub mod lines;
 mod literals;
 mod look;
-mod percent;
+pub mod notebook;
 
 // === Single language lexers ===
 mod apparmor;
@@ -170,7 +171,7 @@ mod ini;
 mod java;
 mod javascript;
 mod json;
-mod just;
+pub mod just;
 mod lean;
 mod lisp;
 mod log;
@@ -181,7 +182,7 @@ mod nginx;
 mod objc;
 mod pem;
 mod perl;
-mod pip;
+pub mod pip;
 mod play;
 mod prolog;
 mod query;
@@ -200,11 +201,7 @@ mod wat;
 mod yaml;
 mod zig;
 
-pub use custom::{Marks, Scheme, publish};
-pub use just::{Recipe, recipe};
 pub use literals::literals;
-pub use percent::{CellKind, marker};
-pub use pip::requirement_line;
 pub use template::{Host, Template};
 
 lexers! {
@@ -282,7 +279,7 @@ lexers! {
     /// A `.gitattributes` file.
     GitAttributes { lex: |l, _| l.attributes() },
     /// A script that the editor plays to take its shots, such as `shots/NAME.play.ded`.
-    Play        { lex: |l, _| l.play() },
+    DedPlay     { lex: |l, _| l.play() },
 
     Template(Handlebars, Html) { sample: "sample.hbs",        bench: handlebars },
     Template(Jinja, Html)      { sample: "sample.jinja",      bench: jinja },
@@ -292,6 +289,7 @@ lexers! {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum Token {
     /// A keyword, a literal constant such as `true` or `null` or a TOML table header.
     Keyword,
@@ -419,9 +417,22 @@ impl PartialEq for Fences {
 
 /// The state that a line leaves for the next.
 ///
+/// The default is the state at the start of a text.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub struct LineState(Mode);
+
+impl LineState {
+    /// Whether the next line starts in plain code, with no string, comment, bracket or block left open.
+    pub fn is_code(self) -> bool {
+        self.0 == Mode::Code
+    }
+}
+
+/// The mode of the lexer at the end of a line.
+///
 /// The state inside a fence is an [`Embedded`], whose `Inner` is [`Infallible`], so a fence never contains another.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
-pub enum Carried<Inner = Embedded> {
+pub(crate) enum Mode<Inner = Embedded> {
     #[default]
     Code,
     /// A Python string closed by a run of `quotes` of `quote`, which is 3, or 1 where a backslash ended the line.
@@ -522,80 +533,78 @@ pub enum Carried<Inner = Embedded> {
 }
 
 /// The state of a language inside a Markdown fence.
-pub type Embedded = Carried<Infallible>;
+pub(crate) type Embedded = Mode<Infallible>;
 
-impl<Inner> Carried<Inner> {
+impl<Inner> Mode<Inner> {
     /// A block comment that is one deep and is not a doc comment.
-    pub const BLOCK: Self = Carried::Block { depth: 1, doc: false };
+    pub(crate) const BLOCK: Self = Mode::Block { depth: 1, doc: false };
 
     /// The same state with the kind of inner state that `inner` gives.
     ///
     /// A fence or an indented block whose inner state `inner` makes none becomes code.
-    fn map<Other>(self, inner: impl FnOnce(Inner) -> Option<Other>) -> Carried<Other> {
+    fn map<Other>(self, inner: impl FnOnce(Inner) -> Option<Other>) -> Mode<Other> {
         match self {
-            Carried::Code => Carried::Code,
-            Carried::Long { quote, quotes, nest, doc, formatted, raw } => {
-                Carried::Long { quote, quotes, nest, doc, formatted, raw }
+            Mode::Code => Mode::Code,
+            Mode::Long { quote, quotes, nest, doc, formatted, raw } => {
+                Mode::Long { quote, quotes, nest, doc, formatted, raw }
             }
-            Carried::Nested(nest) => Carried::Nested(nest),
-            Carried::TomlLong { literal, depth } => Carried::TomlLong { literal, depth },
-            Carried::TomlArray { depth } => Carried::TomlArray { depth },
-            Carried::Fence { mark, len, lang, inner: state } => match inner(state) {
-                Some(inner) => Carried::Fence { mark, len, lang, inner },
-                None => Carried::Code,
+            Mode::Nested(nest) => Mode::Nested(nest),
+            Mode::TomlLong { literal, depth } => Mode::TomlLong { literal, depth },
+            Mode::TomlArray { depth } => Mode::TomlArray { depth },
+            Mode::Fence { mark, len, lang, inner: state } => match inner(state) {
+                Some(inner) => Mode::Fence { mark, len, lang, inner },
+                None => Mode::Code,
             },
-            Carried::Indented { indent, block, lang, inner: state } => match inner(state) {
-                Some(inner) => Carried::Indented { indent, block, lang, inner },
-                None => Carried::Code,
+            Mode::Indented { indent, block, lang, inner: state } => match inner(state) {
+                Some(inner) => Mode::Indented { indent, block, lang, inner },
+                None => Mode::Code,
             },
-            Carried::CsvQuoted { column } => Carried::CsvQuoted { column },
-            Carried::Block { depth, doc } => Carried::Block { depth, doc },
-            Carried::LineContinued => Carried::LineContinued,
-            Carried::Quoted { quote } => Carried::Quoted { quote },
-            Carried::Template { tag, host } => {
-                Carried::Template { tag, host: host.and_then(inner) }
-            }
-            Carried::Json(state) => Carried::Json(state),
-            Carried::Sql(state) => Carried::Sql(state),
-            Carried::C(state) => Carried::C(state),
-            Carried::JavaScript(state) => Carried::JavaScript(state),
-            Carried::CSharp(state) => Carried::CSharp(state),
-            Carried::Swift(state) => Carried::Swift(state),
-            Carried::Rust(state) => Carried::Rust(state),
-            Carried::Ruby(state) => Carried::Ruby(state),
-            Carried::Lua(state) => Carried::Lua(state),
-            Carried::Yaml(state) => Carried::Yaml(state),
-            Carried::Hcl(state) => Carried::Hcl(state),
-            Carried::Tex(state) => Carried::Tex(state),
-            Carried::Lean(state) => Carried::Lean(state),
-            Carried::Nginx(state) => Carried::Nginx(state),
-            Carried::Caddy(state) => Carried::Caddy(state),
-            Carried::AppArmor(state) => Carried::AppArmor(state),
-            Carried::Just(state) => Carried::Just(state),
-            Carried::Make(state) => Carried::Make(state),
-            Carried::CMake(state) => Carried::CMake(state),
-            Carried::Dockerfile(state) => Carried::Dockerfile(state),
-            Carried::Pem(state) => Carried::Pem(state),
-            Carried::Commit(state) => Carried::Commit(state),
-            Carried::Shell(state) => Carried::Shell(state),
-            Carried::Perl(state) => Carried::Perl(state),
-            Carried::Haskell(state) => Carried::Haskell(state),
-            Carried::Lisp(state) => Carried::Lisp(state),
-            Carried::Mermaid(state) => Carried::Mermaid(state),
-            Carried::Html(state) => Carried::Html(state),
-            Carried::Css(state) => Carried::Css(state),
-            Carried::Ini(state) => Carried::Ini(state),
+            Mode::CsvQuoted { column } => Mode::CsvQuoted { column },
+            Mode::Block { depth, doc } => Mode::Block { depth, doc },
+            Mode::LineContinued => Mode::LineContinued,
+            Mode::Quoted { quote } => Mode::Quoted { quote },
+            Mode::Template { tag, host } => Mode::Template { tag, host: host.and_then(inner) },
+            Mode::Json(state) => Mode::Json(state),
+            Mode::Sql(state) => Mode::Sql(state),
+            Mode::C(state) => Mode::C(state),
+            Mode::JavaScript(state) => Mode::JavaScript(state),
+            Mode::CSharp(state) => Mode::CSharp(state),
+            Mode::Swift(state) => Mode::Swift(state),
+            Mode::Rust(state) => Mode::Rust(state),
+            Mode::Ruby(state) => Mode::Ruby(state),
+            Mode::Lua(state) => Mode::Lua(state),
+            Mode::Yaml(state) => Mode::Yaml(state),
+            Mode::Hcl(state) => Mode::Hcl(state),
+            Mode::Tex(state) => Mode::Tex(state),
+            Mode::Lean(state) => Mode::Lean(state),
+            Mode::Nginx(state) => Mode::Nginx(state),
+            Mode::Caddy(state) => Mode::Caddy(state),
+            Mode::AppArmor(state) => Mode::AppArmor(state),
+            Mode::Just(state) => Mode::Just(state),
+            Mode::Make(state) => Mode::Make(state),
+            Mode::CMake(state) => Mode::CMake(state),
+            Mode::Dockerfile(state) => Mode::Dockerfile(state),
+            Mode::Pem(state) => Mode::Pem(state),
+            Mode::Commit(state) => Mode::Commit(state),
+            Mode::Shell(state) => Mode::Shell(state),
+            Mode::Perl(state) => Mode::Perl(state),
+            Mode::Haskell(state) => Mode::Haskell(state),
+            Mode::Lisp(state) => Mode::Lisp(state),
+            Mode::Mermaid(state) => Mode::Mermaid(state),
+            Mode::Html(state) => Mode::Html(state),
+            Mode::Css(state) => Mode::Css(state),
+            Mode::Ini(state) => Mode::Ini(state),
         }
     }
 }
 
-impl From<Embedded> for Carried {
-    fn from(embedded: Embedded) -> Carried {
+impl From<Embedded> for Mode {
+    fn from(embedded: Embedded) -> Mode {
         embedded.map(|never| match never {})
     }
 }
 
-impl Carried {
+impl Mode {
     /// The state that a fence carries for the language inside it.
     fn embedded(self) -> Embedded {
         self.map(|_| None)
@@ -661,8 +670,8 @@ enum Fraction {
 
 /// The Python brackets open at the end of a line, and the annotation being read inside them.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
-pub struct Nest {
-    /// It is a saturating `u16`, so that a fence that contains a nest still fits [`Carried`] in 40 bytes.
+pub(crate) struct Nest {
+    /// It is a saturating `u16`, so that a fence that contains a nest still fits [`Mode`] in 40 bytes.
     depth: u16,
     /// One bit per open bracket that is set where the bracket contains signature parameters.
     params: u64,
@@ -713,8 +722,8 @@ impl Nest {
     }
 
     /// The state for the next line.
-    fn carried(self) -> Carried {
-        if self.depth == 0 { Carried::Code } else { Carried::Nested(self) }
+    fn mode(self) -> Mode {
+        if self.depth == 0 { Mode::Code } else { Mode::Nested(self) }
     }
 }
 
@@ -733,13 +742,13 @@ enum After {
     Modules,
 }
 
-/// Colors the line `text` from the state `carried` and gives the next line's state.
+/// Colors the line `text` from the state `state` and gives the next line's state.
 ///
 /// A Markdown fence's code is one string, as no fence names a lexer here.
-pub fn line(lang: Lang, carried: Carried, text: &str) -> (Vec<(Range<usize>, Token)>, Carried) {
+pub fn line(lang: Lang, state: LineState, text: &str) -> (Vec<(Range<usize>, Token)>, LineState) {
     let mut tokens = Vec::new();
-    let carried = line_into(lang, Fences::default(), carried, text, &mut tokens);
-    (tokens, carried)
+    let state = line_into(lang, Fences::default(), state, text, &mut tokens);
+    (tokens, state)
 }
 
 /// Colors `text` into `tokens` and gives the next line's state.
@@ -748,10 +757,28 @@ pub fn line(lang: Lang, carried: Carried, text: &str) -> (Vec<(Range<usize>, Tok
 pub fn line_into(
     lang: Lang,
     fences: Fences,
-    carried: Carried,
+    state: LineState,
     text: &str,
     tokens: &mut Vec<(Range<usize>, Token)>,
-) -> Carried {
+) -> LineState {
+    LineState(lex_into(lang, fences, state.0, text, tokens))
+}
+
+/// Colors a line as [`line`] does, between modes.
+#[cfg(test)]
+fn lex_line(lang: Lang, mode: Mode, text: &str) -> (Vec<(Range<usize>, Token)>, Mode) {
+    let (tokens, state) = line(lang, LineState(mode), text);
+    (tokens, state.0)
+}
+
+/// Colors `text` as [`line_into`] does, between modes.
+fn lex_into(
+    lang: Lang,
+    fences: Fences,
+    mode: Mode,
+    text: &str,
+    tokens: &mut Vec<(Range<usize>, Token)>,
+) -> Mode {
     tokens.clear();
     let mut lexer = Lexer {
         text: text.as_bytes(),
@@ -762,9 +789,9 @@ pub fn line_into(
         jsx: true,
         look: None,
     };
-    let carried = lexer.lex(lang, carried);
+    let mode = lexer.lex(lang, mode);
     *tokens = lexer.tokens;
-    carried
+    mode
 }
 
 struct Lexer<'t> {
@@ -899,11 +926,11 @@ impl<'t> Lexer<'t> {
     }
 
     /// Colors the line faint where it is an ignore file's comment.
-    fn ignore(&mut self) -> Carried {
+    fn ignore(&mut self) -> Mode {
         if self.text.starts_with(b"#") {
             self.color_rest(0, Token::Faint);
         }
-        Carried::Code
+        Mode::Code
     }
 
     /// Steps past one whole char.
@@ -1107,16 +1134,16 @@ impl<'t> Lexer<'t> {
         }
     }
 
-    fn python(&mut self, carried: Carried) -> Carried {
+    fn python(&mut self, mode: Mode) -> Mode {
         // A cell marker ends a triple-quoted string left open.
         let row = std::str::from_utf8(self.text).unwrap_or_default().trim_end();
-        let carried = match carried {
-            Carried::Long { .. } if percent::heading(row).is_some() => Carried::Code,
-            carried => carried,
+        let mode = match mode {
+            Mode::Long { .. } if notebook::heading(row).is_some() => Mode::Code,
+            mode => mode,
         };
-        let mut nest = match carried {
-            Carried::Nested(nest) => nest,
-            Carried::Long { quote, quotes, nest, doc, formatted, raw } => {
+        let mut nest = match mode {
+            Mode::Nested(nest) => nest,
+            Mode::Long { quote, quotes, nest, doc, formatted, raw } => {
                 let close = &[quote; 3][..usize::from(quotes)];
                 let closed = if formatted {
                     self.formatted(0, close, raw, false)
@@ -1126,14 +1153,14 @@ impl<'t> Lexer<'t> {
                     closed
                 };
                 if !closed && (quotes == 3 || self.continues()) {
-                    return carried;
+                    return mode;
                 }
                 nest
             }
             _ => Nest::default(),
         };
         // Whether the line begins a statement, which a name and a `:` annotate.
-        let statement = carried == Carried::Code;
+        let statement = mode == Mode::Code;
         // The offset where the statement being read begins, after a `;` or the `:` of a header such as `if x:`.
         let mut begin = 0;
         // Whether the statement is one that a `:` heads, and the lambdas whose `:` is to come.
@@ -1298,7 +1325,7 @@ impl<'t> Lexer<'t> {
                 _ => self.step(),
             }
         }
-        nest.carried()
+        nest.mode()
     }
 
     /// Whether a lone `=` follows the cursor.
@@ -1377,7 +1404,7 @@ impl<'t> Lexer<'t> {
     /// The string is a docstring where it begins a statement and either runs on or is followed only by a comment.
     ///
     /// A `formatted` string is never a docstring.
-    fn quoted(&mut self, from: usize, nest: Nest, doc: bool, formatted: bool) -> Option<Carried> {
+    fn quoted(&mut self, from: usize, nest: Nest, doc: bool, formatted: bool) -> Option<Mode> {
         let quote = self.text[self.at];
         let raw = self.text[from..self.at].iter().any(|b| matches!(b, b'r' | b'R'));
         let long = self.at(&[quote; 3]);
@@ -1393,7 +1420,7 @@ impl<'t> Lexer<'t> {
             (closed, doc)
         };
         let open = !closed && (long || self.continues());
-        open.then_some(Carried::Long { quote, quotes, nest, doc, formatted, raw })
+        open.then_some(Mode::Long { quote, quotes, nest, doc, formatted, raw })
     }
 
     /// Reads a formatted string from `from` and tells whether it closed.
@@ -1449,7 +1476,7 @@ impl<'t> Lexer<'t> {
     /// and its spec is formatted text.
     fn replacement(&mut self, close: &[u8], raw: bool) {
         self.fields += 1;
-        self.python(Carried::Nested(Nest { depth: 1, ..Nest::default() }));
+        self.python(Mode::Nested(Nest { depth: 1, ..Nest::default() }));
         self.formatted(self.at, close, raw, true);
         self.fields -= 1;
     }
@@ -1459,17 +1486,17 @@ impl<'t> Lexer<'t> {
         rest.first().is_none_or(|b| *b == b'#')
     }
 
-    fn toml(&mut self, carried: Carried) -> Carried {
+    fn toml(&mut self, mode: Mode) -> Mode {
         let mut depth = 0;
-        if let Carried::TomlLong { literal, depth: open } = carried {
+        if let Mode::TomlLong { literal, depth: open } = mode {
             depth = open;
             let close: &[u8] = if literal { b"'''" } else { b"\"\"\"" };
             let closed = self.string(close, !literal);
             self.push(0, Token::String);
             if !closed {
-                return carried;
+                return mode;
             }
-        } else if let Carried::TomlArray { depth: open } = carried {
+        } else if let Mode::TomlArray { depth: open } = mode {
             depth = open;
         } else {
             self.skip_blanks();
@@ -1501,7 +1528,7 @@ impl<'t> Lexer<'t> {
                         let closed = self.string(&[b; 3], !literal);
                         self.push(from, Token::String);
                         if !closed {
-                            return Carried::TomlLong { literal, depth };
+                            return Mode::TomlLong { literal, depth };
                         }
                     } else {
                         self.at += 1;
@@ -1542,20 +1569,20 @@ impl<'t> Lexer<'t> {
             }
         }
         match depth {
-            0 => Carried::Code,
-            depth => Carried::TomlArray { depth },
+            0 => Mode::Code,
+            depth => Mode::TomlArray { depth },
         }
     }
 
     /// Lexes a line of fields parted by `sep`.
-    fn csv(&mut self, sep: u8, carried: Carried) -> Carried {
-        let (mut quoted, mut column) = match carried {
-            Carried::CsvQuoted { column } => (true, column),
+    fn csv(&mut self, sep: u8, mode: Mode) -> Mode {
+        let (mut quoted, mut column) = match mode {
+            Mode::CsvQuoted { column } => (true, column),
             _ => (false, 0),
         };
         while quoted || self.at < self.text.len() {
             let token = COLUMNS[column % COLUMNS.len()];
-            let (from, field) = (self.at, csv_field(self.text, sep, self.at, quoted));
+            let (from, field) = (self.at, csv::field(self.text, sep, self.at, quoted));
             let text = &self.text[from..field.end];
             let (start, end) = match field.quote {
                 Some(quote) => (from, quote),
@@ -1568,7 +1595,7 @@ impl<'t> Lexer<'t> {
                 self.tokens.push((start..end, token));
             }
             if field.open {
-                return Carried::CsvQuoted { column };
+                return Mode::CsvQuoted { column };
             }
             (quoted, self.at) = (false, field.end);
             if self.peek(0) == Some(sep) {
@@ -1578,34 +1605,34 @@ impl<'t> Lexer<'t> {
                 column += 1;
             }
         }
-        Carried::Code
+        Mode::Code
     }
 
     fn run(&self, at: usize, mark: u8) -> usize {
         self.text[at.min(self.text.len())..].iter().take_while(|b| **b == mark).count()
     }
 
-    fn markdown(&mut self, carried: Carried) -> Carried {
+    fn markdown(&mut self, mode: Mode) -> Mode {
         let indent = self.text.iter().take_while(|b| matches!(b, b' ' | b'\t')).count();
         let rest = &self.text[indent..];
         let end = self.text.len();
-        if let Carried::Fence { mark, len, lang, inner } = carried {
+        if let Mode::Fence { mark, len, lang, inner } = mode {
             let run = self.run(indent, mark);
             if run >= len as usize && rest[run..].iter().all(|b| b.is_ascii_whitespace()) {
                 self.at = end;
                 self.push(indent, Token::Comment);
-                return Carried::Code;
+                return Mode::Code;
             }
             let Some(lang) = lang else {
                 // A block that does not name a language is not lexed, so a `#` in it heads nothing.
                 self.at = end;
                 self.push(0, Token::String);
-                return carried;
+                return mode;
             };
             let text = std::str::from_utf8(self.text).unwrap_or_default();
             let inner =
-                line_into(lang, self.fences, inner.into(), text, &mut self.tokens).embedded();
-            return Carried::Fence { mark, len, lang: Some(lang), inner };
+                lex_into(lang, self.fences, inner.into(), text, &mut self.tokens).embedded();
+            return Mode::Fence { mark, len, lang: Some(lang), inner };
         }
         let first = rest.first().copied();
         let run = first.map_or(0, |b| self.run(indent, b));
@@ -1620,7 +1647,7 @@ impl<'t> Lexer<'t> {
                 // A fence never holds Markdown or reStructuredText, since a block inside a fence cannot carry its own
                 // state.
                 let lang = self.fences.lang(info).filter(|&lang| !lang.nests());
-                Some((Token::Comment, Carried::Fence { mark, len, lang, inner: Carried::Code }))
+                Some((Token::Comment, Mode::Fence { mark, len, lang, inner: Mode::Code }))
             }
             // A table's delimiter row, such as `| --- | :-: |`, is only symbols.
             Some(b'|' | b'-' | b':')
@@ -1628,22 +1655,22 @@ impl<'t> Lexer<'t> {
                     && rest.contains(&b'|')
                     && rest.contains(&b'-') =>
             {
-                Some((Token::Faint, Carried::Code))
+                Some((Token::Faint, Mode::Code))
             }
             Some(b'#') if run <= 6 && rest.get(run).is_none_or(|b| b.is_ascii_whitespace()) => {
-                Some((Token::Keyword, Carried::Code))
+                Some((Token::Keyword, Mode::Code))
             }
             Some(b'-' | b'*' | b'_')
                 if marks.clone().take(3).count() == 3 && marks.all(|b| Some(b) == first) =>
             {
-                Some((Token::Comment, Carried::Code))
+                Some((Token::Comment, Mode::Code))
             }
             _ => None,
         };
-        if let Some((token, carried)) = whole {
+        if let Some((token, mode)) = whole {
             self.at = end;
             self.push(indent, token);
-            return carried;
+            return mode;
         }
         self.at = indent;
         while self.peek(0) == Some(b'>') {
@@ -1663,7 +1690,7 @@ impl<'t> Lexer<'t> {
             self.push(from, Token::Keyword);
         }
         self.inline();
-        Carried::Code
+        Mode::Code
     }
 
     /// Markdown runs within a line, which are code, emphasis, links and table pipes.
@@ -1927,9 +1954,9 @@ fn name_byte(b: u8) -> bool {
 struct Line {
     hash: u64,
     len: usize,
-    starts: Carried,
+    starts: Mode,
     tokens: Vec<(Range<usize>, Token)>,
-    ends: Carried,
+    ends: Mode,
 }
 
 /// The lines of a text as lexed.
@@ -1959,23 +1986,23 @@ impl Lexed {
             .take(rest)
             .take_while(|(l, h)| l.hash == **h)
             .count();
-        let (mut lexed, mut carried) = (0, Carried::Code);
+        let (mut lexed, mut mode) = (0, Mode::Code);
         let mut fresh = Vec::with_capacity(lines.len());
         for (at, line) in lines.iter().enumerate() {
             // A line of the end alike, as it was before the edit.
             let reusable = (at >= lines.len() - after).then(|| &old[at + old.len() - lines.len()]);
             let reusable = reusable.or_else(|| old.get(at).filter(|_| at < before));
-            match reusable.filter(|l| l.starts == carried) {
+            match reusable.filter(|l| l.starts == mode) {
                 Some(reusable) => fresh.push(reusable.clone()),
                 None => {
                     let mut tokens = Vec::new();
-                    let ends = line_into(lang, fences, carried, line, &mut tokens);
+                    let ends = lex_into(lang, fences, mode, line, &mut tokens);
                     let (hash, len) = (hashes[at], line.len());
-                    fresh.push(Line { hash, len, starts: carried, tokens, ends });
+                    fresh.push(Line { hash, len, starts: mode, tokens, ends });
                     lexed += 1;
                 }
             }
-            carried = fresh[at].ends;
+            mode = fresh[at].ends;
         }
         self.lines = fresh;
         lexed
@@ -2004,184 +2031,6 @@ impl Lexed {
             line.tokens.iter().map(move |(range, token)| (range.start + at..range.end + at, *token))
         })
     }
-}
-
-/// A field of a CSV line that [`csv_field`] scans.
-struct CsvField {
-    /// The end of a quoted field's quotes.
-    quote: Option<usize>,
-    /// The end of the field.
-    end: usize,
-    /// Whether its quote is still open at the line's end.
-    open: bool,
-}
-
-/// Reads the field of the line `text` that starts at `from`.
-///
-/// A quote opens a field only at its start, and a doubled quote inside one stands for a quote.
-fn csv_field(text: &[u8], sep: u8, from: usize, quoted: bool) -> CsvField {
-    let (mut at, mut open) = (from, quoted || text.get(from) == Some(&b'"'));
-    if !open {
-        let end = text[at..].iter().position(|b| *b == sep).map_or(text.len(), |n| at + n);
-        return CsvField { quote: None, end, open };
-    }
-    at += usize::from(!quoted);
-    while at < text.len() && open {
-        open = text[at] != b'"' || text.get(at + 1) == Some(&b'"');
-        at += if open && text[at] == b'"' { 2 } else { 1 };
-    }
-    let end = if open { at } else { csv_field(text, sep, at, false).end };
-    CsvField { quote: Some(at), end, open }
-}
-
-/// Splits the CSV `text` into rows of their fields' values.
-///
-/// A quoted field is its text between the quotes, a doubled quote read as one and a line break kept, then any text
-/// after its closing quote. An unquoted field is trimmed.
-pub fn csv_rows(text: &str) -> Vec<Vec<String>> {
-    let (mut rows, mut row) = (Vec::new(), Vec::new());
-    csv_fields(text, |field, ends| {
-        row.push(field.into_owned());
-        if ends {
-            rows.push(std::mem::take(&mut row));
-        }
-    });
-    rows
-}
-
-/// Calls `each` with every field of the CSV `text` in order.
-///
-/// The values are those of [`csv_rows`]. A value is borrowed from `text`, unless a doubled quote or a line break
-/// inside quotes makes the value a copy.
-pub fn csv_fields<'t>(text: &'t str, mut each: impl FnMut(Cow<'t, str>, bool)) {
-    csv_fields_from(text, b',', true, |field, ends, _| each(field, ends));
-}
-
-/// Calls `each` with every field of `text` and the start of its row.
-///
-/// A row always starts at the start of a line. Where `ended` is false, more text follows `text`, so a row whose quotes
-/// are still open at its end is unfinished. Its open field is then not given, and the row's first byte is returned.
-pub fn csv_fields_from<'t>(
-    text: &'t str,
-    sep: u8,
-    ended: bool,
-    mut each: impl FnMut(Cow<'t, str>, bool, usize),
-) -> Option<usize> {
-    // The value of a quoted field so far, where its quotes span lines.
-    let (mut value, mut quoted) = (String::new(), false);
-    // The byte that the row being read starts at, and whether the next field starts a row.
-    let (mut row, mut fresh) = (0, true);
-    for line in text.lines() {
-        let mut at = 0;
-        while quoted || !line.is_empty() {
-            if fresh {
-                (row, fresh) = (line.as_ptr() as usize - text.as_ptr() as usize, false);
-            }
-            let field = csv_field(line.as_bytes(), sep, at, quoted);
-            let found = match field.quote {
-                Some(quote) => {
-                    let start = at + usize::from(!quoted);
-                    let inner = if field.open { quote } else { quote - 1 };
-                    let unquoted = unescaped(&line[start..inner]);
-                    quoted = field.open;
-                    if quoted {
-                        value.push_str(&unquoted);
-                        value.push('\n');
-                        break;
-                    }
-                    let after = &line[quote..field.end];
-                    match value.is_empty() && after.is_empty() {
-                        true => unquoted,
-                        false => Cow::Owned(std::mem::take(&mut value) + &unquoted + after),
-                    }
-                }
-                None => match value.is_empty() {
-                    true => Cow::Borrowed(line[at..field.end].trim_ascii()),
-                    false => {
-                        Cow::Owned(std::mem::take(&mut value) + line[at..field.end].trim_ascii())
-                    }
-                },
-            };
-            let ends = field.end == line.len();
-            each(found, ends, row);
-            if ends {
-                fresh = true;
-                break;
-            }
-            at = field.end + 1;
-        }
-    }
-    if quoted && !ended {
-        return Some(row);
-    }
-    if quoted {
-        value.pop();
-        each(Cow::Owned(value), true, row);
-    }
-    None
-}
-
-/// Unescapes the text of a quoted field between its quotes, reading each doubled quote as one.
-fn unescaped(text: &str) -> Cow<'_, str> {
-    match text.contains("\"\"") {
-        true => Cow::Owned(text.replace("\"\"", "\"")),
-        false => Cow::Borrowed(text),
-    }
-}
-
-/// Splits the Python notebook `text` into cells.
-///
-/// A head is a marker line with its banners, which `percent::head` finds. Whether a line is a marker depends on that
-/// line alone, so an edit within a cell never moves another cell. The lines before the first head are a code cell
-/// with no marker unless they are blank, and a text with no marker has no cells.
-pub fn cells(text: &str) -> Vec<(Option<usize>, Range<usize>, CellKind, String)> {
-    let (mut cells, mut from, mut lo) = (Vec::new(), 0, 0);
-    for (at, whole) in text.split('\n').enumerate() {
-        // A line is read without the `\r` that ends it in a file written with CRLF.
-        let row = whole.strip_suffix('\r').unwrap_or(whole);
-        if let Some((title, kind)) = percent::heading(row) {
-            let head = percent::head(text, from, lo);
-            if cells.is_empty() && !text[..head.start].trim().is_empty() {
-                cells.push((None, 0..0, CellKind::Code, String::new()));
-            }
-            let lines = at - usize::from(head.start < lo)
-                ..at + 1 + usize::from(head.end > lo + whole.len() + 1);
-            cells.push((Some(at), lines, kind, title));
-            from = head.end;
-        }
-        lo += whole.len() + 1;
-    }
-    cells
-}
-
-/// The name in a message of the cell titled `title`, without the runs of a banner's sigil around it.
-pub fn name(title: &str) -> String {
-    percent::name(title).to_string()
-}
-
-/// The marker `line` retitled as `title`.
-pub fn retitled(line: &str, title: &str) -> String {
-    let (words, metadata) = percent::marker(line).unwrap_or(("".split_whitespace(), ""));
-    let kinds = words.filter(|word| CellKind::from_word(word).is_some());
-    let parts = [title.trim()].into_iter().chain(kinds).chain([metadata]);
-    let mut marker = String::from("# %%");
-    parts.filter(|part| !part.is_empty()).for_each(|part| marker.extend([" ", part]));
-    marker
-}
-
-/// Rewrites the marker `line` for a cell of `kind`.
-pub fn rekinded(line: &str, kind: CellKind) -> String {
-    let (words, metadata) = percent::marker(line).unwrap_or(("".split_whitespace(), ""));
-    let titles = words.filter(|word| CellKind::from_word(word).is_none());
-    let word = match kind {
-        CellKind::Code => "",
-        CellKind::Markdown => "[markdown]",
-        CellKind::Raw => "[raw]",
-    };
-    let parts = titles.chain([word, metadata]);
-    let mut marker = String::from("# %%");
-    parts.filter(|part| !part.is_empty()).for_each(|part| marker.extend([" ", part]));
-    marker
 }
 
 fn hashed(line: &str) -> u64 {

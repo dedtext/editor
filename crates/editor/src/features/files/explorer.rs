@@ -15,6 +15,7 @@ use crate::document::workspace::{Change, WorkspaceHistory};
 use crate::features::files::tree::FileTree;
 use crate::focus::{Selection, ViewId, unfocus_widgets};
 use crate::system::clipboard::Content;
+use crate::system::work::{self, End, Stdin, Work};
 use crate::system::{Clipboard, Clipping, Outcome, desktop};
 use crate::window::{
     Choices, Command, Confirmation, Effect, Modal, Subject, SubjectKey, Tab, Tabs, Window, about,
@@ -24,7 +25,6 @@ use crate::workspace::FilePath;
 use crate::workspace::files::{self, Folder};
 use crate::workspace::folders::{self, innermost};
 use crate::workspace::paths::{self, under, within};
-use work::{End, Stdin, Work};
 
 /// The destination of each path of a move or a copy.
 pub(crate) type Moves = Vec<(String, Option<String>)>;

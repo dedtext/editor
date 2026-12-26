@@ -7,6 +7,7 @@ use crate::document::doc::Position;
 use crate::system::jsonc;
 use crate::system::preferences::Problem;
 use crate::system::storage;
+use crate::system::work;
 use crate::views::preview;
 use crate::window::{Root, Tab, Window, WindowId};
 use crate::workspace::FilePath;

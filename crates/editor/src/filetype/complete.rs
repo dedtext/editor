@@ -7,7 +7,7 @@
 use std::collections::HashMap;
 use std::ops::Range;
 
-use lex::{Carried, Lang, Token};
+use lex::{Lang, LineState, Token};
 use ropey::Rope;
 use ui::code::{Completion, CompletionKind, in_name};
 
@@ -31,7 +31,7 @@ pub(crate) struct Line {
     /// The text of the line without its end.
     pub(crate) text: String,
     /// The state of the lexer at the line's start, such as inside an array that an earlier line opened.
-    pub(crate) starts: Carried,
+    pub(crate) starts: LineState,
     pub(crate) tokens: Vec<(Range<usize>, Token)>,
 }
 
@@ -162,16 +162,16 @@ pub(crate) fn lex_lines(
     let end = caret + text.chars_at(caret).take_while(is_name).count();
     let at = text.char_to_line(caret);
     let first = at.saturating_sub(WORD_LINES);
-    let mut carried = Carried::Code;
+    let mut state = LineState::default();
     let mut lines = Vec::new();
     for index in first..(at + WORD_LINES + 1).min(text.len_lines()) {
         let line = String::from(text.line(index));
         let line = line.trim_end_matches(['\n', '\r']).to_string();
-        let starts = carried;
+        let starts = state;
         let tokens = match lang {
             Some(lang) => {
-                let (tokens, next) = lex::line(lang, carried, &line);
-                carried = next;
+                let (tokens, next) = lex::line(lang, state, &line);
+                state = next;
                 tokens
             }
             None => Vec::new(),

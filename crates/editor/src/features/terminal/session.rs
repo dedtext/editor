@@ -10,6 +10,7 @@ use crate::system::Limits;
 use crate::system::preferences::Terminal as Choices;
 use crate::system::pty::{Output, Pty, Size, Usage};
 use crate::system::state::LiveShell;
+use crate::system::work;
 use crate::workspace::FilePath;
 
 /// The arguments that make a login shell on macOS.

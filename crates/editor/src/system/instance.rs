@@ -20,6 +20,8 @@ use interprocess::local_socket::prelude::*;
 use interprocess::local_socket::{ListenerOptions, Name, Stream};
 use serde::{Deserialize, Serialize};
 
+use crate::system::work;
+
 /// The pause between two tries to connect to an editor that is starting.
 const RETRY: Duration = Duration::from_millis(50);
 

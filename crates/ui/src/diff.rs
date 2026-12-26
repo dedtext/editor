@@ -114,6 +114,7 @@ pub struct Line<'a> {
 
 /// The lines of a diff as drawn.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[non_exhaustive]
 pub struct Drawn {
     /// The width of the widest line drawn.
     pub widest: f32,

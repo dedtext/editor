@@ -35,7 +35,7 @@ bench-dist:
 lint: lint-prose lint-rust lint-network lint-windows
 
 lint-prose:
-	prosecop claude@5,rust --forbid painted --exclude README.md,*LICENSE*,*.min.mjs,crates/lex/samples .
+	prosecop claude@5,rust --exclude crates/lex/samples .
 
 lint-rust:
 	cargo clippy --workspace --all-targets --all-features -- -D warnings

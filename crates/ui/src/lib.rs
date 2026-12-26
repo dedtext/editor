@@ -44,7 +44,7 @@ mod rendered;
 pub mod shortcut;
 pub mod sketch;
 pub mod skip;
-pub mod source_map;
+mod source_map;
 mod specimen;
 mod spinner;
 pub mod split;
@@ -83,7 +83,7 @@ pub use split::pane_line;
 pub use text::{danger, hint};
 pub use theme::{
     CARET_BLINK_FOR, COLORS, Diagram, Hue, Mode, Palette, Share, Theme, ThemeFile,
-    hex as parse_hex, hex_text, inherited, install, install_serif, install_themes, key_cursor,
+    hex as parse_hex, hex_text, inherited, install, install_serif, install_themes,
     resolve as resolve_themes, theme, tint, token_color,
 };
 pub use toast::{Action, ToastKey, Toasts};

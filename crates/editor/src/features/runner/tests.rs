@@ -210,12 +210,14 @@ fn a_makefile_target_key_saves_the_file_and_shows_the_run_under_the_target() {
     doc.splice(11..16, "typed");
     let shot = screen.draw(Vec::new(), |ui| app.draw(ui));
     screen.draw(key(&shot, "hi:"), |ui| app.draw(ui));
-    let timed = |shot: &Screenshot| shot.texts.iter().any(|p| p.text.ends_with("ms"));
+    let is_time =
+        |text: &str| text.starts_with(|c: char| c.is_ascii_digit()) && text.ends_with('s');
+    let timed = |shot: &Screenshot| shot.texts.iter().any(|p| is_time(&p.text));
     draw_until(&screen, &mut app, |shot| shot.has("typed") && timed(shot));
     let disk = std::fs::read_to_string(app.root().join("Makefile")).unwrap();
     assert_eq!(disk, "hi:\n\t@echo typed\n");
     let shot = screen.draw(Vec::new(), |ui| app.draw(ui));
-    let (output, status) = (shot.find("typed"), shot.texts.iter().find(|p| p.text.ends_with("ms")));
+    let (output, status) = (shot.find("typed"), shot.texts.iter().find(|p| is_time(&p.text)));
     let status = status.unwrap_or_else(|| panic!("no time was painted: {:?}", shot.texts()));
     assert!(output.pos.y > shot.find("\t@echo typed").pos.y, "the output is under the recipe");
     assert!((status.rect.center().y - shot.find("\t@echo typed").rect.center().y).abs() < 4.0);

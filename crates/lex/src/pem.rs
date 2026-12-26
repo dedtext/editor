@@ -1,4 +1,4 @@
-use crate::{Carried, Lexer, Token};
+use crate::{Lexer, Mode, Token};
 
 /// The state that a line inside a block carries into the next.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
@@ -8,15 +8,15 @@ pub struct State;
 const DASHES: &[u8] = b"-----";
 
 impl Lexer<'_> {
-    pub(crate) fn pem(&mut self, carried: Carried) -> Carried {
+    pub(crate) fn pem(&mut self, mode: Mode) -> Mode {
         let text = self.text;
         let end = self.trim();
-        let inside = carried == Carried::Pem(State);
+        let inside = mode == Mode::Pem(State);
         if self.at >= end {
-            return carried;
+            return mode;
         }
         if let Some(begins) = self.pem_boundary(end) {
-            return if begins { Carried::Pem(State) } else { Carried::Code };
+            return if begins { Mode::Pem(State) } else { Mode::Code };
         }
         match text[self.at] {
             b'#' if !inside => self.run_to(end, Token::Comment),
@@ -32,7 +32,7 @@ impl Lexer<'_> {
             _ if inside => self.run_to(end, Token::Comment),
             _ => {}
         }
-        carried
+        mode
     }
 
     /// Colors a `-----BEGIN LABEL-----` or `-----END LABEL-----` line ending at `end`.

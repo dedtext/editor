@@ -970,6 +970,8 @@ pub(crate) mod tests {
             }
             // A universal binary lists fewer than 45 architectures, so no reader takes the first one.
             assert_eq!(read_by > 0, name != "fat", "{name} is read by {read_by} readers");
+            // NTFS gives each file its full size on the disk.
+            std::fs::remove_file(&path).unwrap();
         }
         std::fs::remove_dir_all(&root).unwrap();
     }

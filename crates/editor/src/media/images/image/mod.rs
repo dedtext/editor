@@ -14,7 +14,6 @@ use egui::{ColorImage, Rect, TextureHandle, TextureOptions, Ui, Vec2};
 use image::metadata::Orientation;
 use image::{AnimationDecoder, DynamicImage, ImageDecoder, ImageFormat};
 use resvg::{tiny_skia, usvg};
-use work::Work;
 
 use crate::document::History;
 use crate::document::doc::{Stamp, stamp};
@@ -26,6 +25,7 @@ use crate::media::codecs::imageio;
 use crate::media::is_image;
 #[cfg(target_os = "macos")]
 use crate::media::raster::is_heic;
+use crate::system::work::Work;
 use crate::system::{Clipboard, Clipping, Outcome, Pixels};
 use crate::window::{quantity, thousands};
 use crate::workspace::FilePath;

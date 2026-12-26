@@ -1,10 +1,10 @@
 //! Justfiles, whose recipes `just` runs.
 
-use crate::{Carried, Lexer, Token};
+use crate::{Lexer, Mode, Token};
 
 /// The state that a line of a Justfile carries into the next.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum State {
+pub(crate) enum State {
     /// The body of a recipe.
     Body,
     /// A string outside a body.
@@ -13,6 +13,7 @@ pub enum State {
 
 /// The recipe that a line of a Justfile heads.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Recipe<'t> {
     pub name: &'t str,
     /// Whether a parameter has no default, so that just the name does not run the recipe.
@@ -128,17 +129,17 @@ enum Part {
 }
 
 impl Lexer<'_> {
-    pub(crate) fn just(&mut self, carried: Carried) -> Carried {
+    pub(crate) fn just(&mut self, mode: Mode) -> Mode {
         let text = self.text;
         let indented = matches!(text.first(), Some(b' ' | b'\t'));
-        match carried {
-            Carried::Just(State::Body) if indented || text.trim_ascii().is_empty() => {
+        match mode {
+            Mode::Just(State::Body) if indented || text.trim_ascii().is_empty() => {
                 self.just_body();
-                return carried;
+                return mode;
             }
-            Carried::Just(State::Quoted { quote, triple }) => {
+            Mode::Just(State::Quoted { quote, triple }) => {
                 if !self.just_string(0, quote, triple) {
-                    return carried;
+                    return mode;
                 }
                 return self.just_code(Part::Expression);
             }
@@ -153,7 +154,7 @@ impl Lexer<'_> {
             }
             self.run_to(self.at + name_length(&text[self.at..]), Token::Function);
             return match self.just_code(Part::Parameters) {
-                Carried::Code => Carried::Just(State::Body),
+                Mode::Code => Mode::Just(State::Body),
                 open => open,
             };
         }
@@ -186,7 +187,7 @@ impl Lexer<'_> {
     }
 
     /// Colors the `:=` of a definition, where it has one, and then its value as `part`.
-    fn just_value(&mut self, part: Part) -> Carried {
+    fn just_value(&mut self, part: Part) -> Mode {
         self.skip_blanks();
         if self.at(b":=") {
             self.run_to(self.at + 2, Token::Operator);
@@ -195,21 +196,21 @@ impl Lexer<'_> {
     }
 
     /// Colors a line of attributes, such as `[group('ci'), private]`.
-    fn just_attributes(&mut self) -> Carried {
+    fn just_attributes(&mut self) -> Mode {
         while let Some(b) = self.peek(0) {
             let name = name_length(&self.text[self.at..]);
             match b {
                 b'#' => self.color_rest(self.at, Token::Comment),
                 b'\'' | b'"' | b'`' => {
                     if let Some(open) = self.just_opened(self.at) {
-                        return Carried::Just(open);
+                        return Mode::Just(open);
                     }
                 }
                 _ if name > 0 => self.run_to(self.at + name, Token::Decorator),
                 _ => self.step(),
             }
         }
-        Carried::Code
+        Mode::Code
     }
 
     /// Colors a line of a recipe's body.
@@ -233,7 +234,7 @@ impl Lexer<'_> {
     }
 
     /// Colors code from the cursor to the end of the line, or past the `}}` of an interpolation.
-    fn just_code(&mut self, mut part: Part) -> Carried {
+    fn just_code(&mut self, mut part: Part) -> Mode {
         let mut depth = 0u32;
         // Whether the next word is a parameter's default, or the dependency that a `(` gives arguments to.
         let (mut default, mut called) = (false, false);
@@ -244,12 +245,12 @@ impl Lexer<'_> {
                 b'#' if part != Part::Interpolation => self.color_rest(from, Token::Comment),
                 b'}' if part == Part::Interpolation && self.at(b"}}") => {
                     self.run_to(from + 2, Token::Operator);
-                    return Carried::Code;
+                    return Mode::Code;
                 }
                 b'\'' | b'"' | b'`' => {
                     default = false;
                     if let Some(open) = self.just_opened(from) {
-                        return Carried::Just(open);
+                        return Mode::Just(open);
                     }
                 }
                 // A string with a prefix, such as `x'~/bin'`, whose variables the shell's rules expand.
@@ -257,7 +258,7 @@ impl Lexer<'_> {
                     default = false;
                     self.at += 1;
                     if let Some(open) = self.just_opened(from) {
-                        return Carried::Just(open);
+                        return Mode::Just(open);
                     }
                 }
                 b'(' => {
@@ -306,7 +307,7 @@ impl Lexer<'_> {
                 _ => self.step(),
             }
         }
-        Carried::Code
+        Mode::Code
     }
 
     /// Colors the string that opens at the cursor from `from`, and returns the state of a string left open.

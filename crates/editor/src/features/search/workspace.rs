@@ -17,7 +17,6 @@ use regex::Regex;
 use ui::code::Query;
 use ui::code::workspace_search::{self as page, Field, Form, Line, Press, Tally};
 use ui::multifile::{Multifile, Sizes, Style};
-use work::Work;
 
 use crate::document::Position;
 use crate::document::edits::{FileEdits, Messages};
@@ -25,6 +24,7 @@ use crate::features::search::{self, Corpus, Hits};
 use crate::filetype::Kind;
 use crate::focus::ViewId;
 use crate::system::Limits;
+use crate::system::work::{self, Work};
 use crate::window::{Choices, Confirmation, Paths, Tab, TabContent, Tabs, Window};
 use crate::workspace::FilePath;
 use crate::workspace::{files, folders, paths};

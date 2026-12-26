@@ -1,6 +1,6 @@
 //! CSS, SCSS and Less.
 
-use crate::{Carried, Lexer, Token, unquoted};
+use crate::{Lexer, Mode, Token, unquoted};
 
 /// The language of a style sheet.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -121,15 +121,15 @@ impl Ending {
 }
 
 impl Lexer<'_> {
-    pub(crate) fn css(&mut self, dialect: Dialect, carried: Carried) -> Carried {
-        let mut state = match carried {
-            Carried::Css(state) => state,
+    pub(crate) fn css(&mut self, dialect: Dialect, mode: Mode) -> Mode {
+        let mut state = match mode {
+            Mode::Css(state) => state,
             _ => State::default(),
         };
         if state.comment {
             state.comment = !self.closes(0, b"*/", Token::Comment);
             if state.comment {
-                return Carried::Css(state);
+                return Mode::Css(state);
             }
         }
         let mut ending = Ending::default();
@@ -147,7 +147,7 @@ impl Lexer<'_> {
                     if !self.closes(from, b"*/", Token::Comment) {
                         state.comment = true;
                         state.value = part == Part::Value;
-                        return Carried::Css(state);
+                        return Mode::Css(state);
                     }
                 }
                 b'/' if self.peek(1) == Some(b'/') && dialect != Dialect::Css => {
@@ -329,8 +329,8 @@ impl Lexer<'_> {
         }
         state.value = part == Part::Value;
         match state {
-            State { depth: 0, comment: false, value: false } => Carried::Code,
-            state => Carried::Css(state),
+            State { depth: 0, comment: false, value: false } => Mode::Code,
+            state => Mode::Css(state),
         }
     }
 

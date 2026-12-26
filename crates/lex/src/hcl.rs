@@ -1,4 +1,4 @@
-use crate::{Carried, Lexer, Token, name_byte, terminator_hash};
+use crate::{Lexer, Mode, Token, name_byte, terminator_hash};
 
 /// The depth of strings in interpolations past which a string is colored whole, so a line cannot overflow the stack.
 const NESTING: u32 = 16;
@@ -27,44 +27,44 @@ enum End {
 }
 
 impl Lexer<'_> {
-    pub(crate) fn hcl(&mut self, carried: Carried) -> Carried {
-        match carried {
-            Carried::Hcl(State::Block) if !self.closes(0, b"*/", Token::Comment) => {
-                return carried;
+    pub(crate) fn hcl(&mut self, mode: Mode) -> Mode {
+        match mode {
+            Mode::Hcl(State::Block) if !self.closes(0, b"*/", Token::Comment) => {
+                return mode;
             }
-            Carried::Hcl(State::Heredoc { terminator }) => {
+            Mode::Hcl(State::Heredoc { terminator }) => {
                 let text = self.text;
                 let trimmed = text.trim_ascii();
                 if terminator_hash(trimmed) == terminator {
                     let from = text.len() - text.trim_ascii_start().len();
                     self.at = from + trimmed.len();
                     self.push(from, Token::String);
-                    return Carried::Code;
+                    return Mode::Code;
                 }
                 self.hcl_text(0, None, Some(Token::String), 1);
-                return carried;
+                return mode;
             }
             _ => {}
         }
         match self.hcl_code(0, 0) {
-            End::Block => Carried::Hcl(State::Block),
-            End::Heredoc(terminator) => Carried::Hcl(State::Heredoc { terminator }),
-            End::Line(_) | End::Brace => Carried::Code,
+            End::Block => Mode::Hcl(State::Block),
+            End::Heredoc(terminator) => Mode::Hcl(State::Heredoc { terminator }),
+            End::Line(_) | End::Brace => Mode::Code,
         }
     }
 
     /// Lexes a line of a Terraform template.
-    pub(crate) fn hcl_template(&mut self, carried: Carried) -> Carried {
-        if let Carried::Hcl(State::Template { depth }) = carried {
+    pub(crate) fn hcl_template(&mut self, mode: Mode) -> Mode {
+        if let Mode::Hcl(State::Template { depth }) = mode {
             match self.hcl_code(depth, 1) {
                 End::Brace => {}
-                End::Line(depth) => return Carried::Hcl(State::Template { depth }),
-                End::Block | End::Heredoc(_) => return Carried::Code,
+                End::Line(depth) => return Mode::Hcl(State::Template { depth }),
+                End::Block | End::Heredoc(_) => return Mode::Code,
             }
         }
         match self.hcl_text(self.at, None, None, 1) {
-            0 => Carried::Code,
-            depth => Carried::Hcl(State::Template { depth }),
+            0 => Mode::Code,
+            depth => Mode::Hcl(State::Template { depth }),
         }
     }
 
@@ -236,14 +236,14 @@ impl Lexer<'_> {
 mod tests {
     use super::*;
     use crate::tests::cases;
-    use crate::{Carried, Lang, line};
+    use crate::{Lang, Mode, lex_line};
 
     #[test]
     fn strings_nested_past_the_limit_are_colored_whole() {
         let text = format!("x = {}{}", "\"${".repeat(100_000), "}\"".repeat(100_000));
-        let (tokens, carried) = line(Lang::Hcl, Carried::Code, &text);
+        let (tokens, mode) = lex_line(Lang::Hcl, Mode::Code, &text);
         assert!(!tokens.is_empty());
-        assert_eq!(carried, Carried::Code);
+        assert_eq!(mode, Mode::Code);
     }
 
     cases! {

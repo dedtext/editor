@@ -3,7 +3,7 @@
 //! A line is a command and its arguments. An argument in capitals, such as `STREQUAL` or `PUBLIC`, is a number, as a
 //! constant is in the other languages.
 
-use crate::{Carried, Lexer, Token};
+use crate::{Lexer, Mode, Token};
 
 /// The state that a line of CMake carries into the next.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -51,18 +51,18 @@ fn ends_argument(b: u8) -> bool {
 }
 
 impl Lexer<'_> {
-    pub(crate) fn cmake(&mut self, carried: Carried) -> Carried {
-        let mut depth = match carried {
-            Carried::CMake(State::Arguments { depth }) => depth,
-            Carried::CMake(State::Quoted { depth }) => {
+    pub(crate) fn cmake(&mut self, mode: Mode) -> Mode {
+        let mut depth = match mode {
+            Mode::CMake(State::Arguments { depth }) => depth,
+            Mode::CMake(State::Quoted { depth }) => {
                 if !self.cmake_quoted(0) {
-                    return carried;
+                    return mode;
                 }
                 depth
             }
-            Carried::CMake(State::Bracket { equals, comment, depth }) => {
+            Mode::CMake(State::Bracket { equals, comment, depth }) => {
                 if !self.cmake_bracket(0, equals, comment) {
-                    return carried;
+                    return mode;
                 }
                 depth
             }
@@ -78,7 +78,7 @@ impl Lexer<'_> {
                     if let Some(equals) = self.cmake_opens_bracket(1) {
                         self.at += 3 + equals as usize;
                         if !self.cmake_bracket(from, equals, true) {
-                            return Carried::CMake(State::Bracket { equals, comment: true, depth });
+                            return Mode::CMake(State::Bracket { equals, comment: true, depth });
                         }
                     } else {
                         self.color_rest(from, Token::Comment);
@@ -117,7 +117,7 @@ impl Lexer<'_> {
                     defines = false;
                     self.at += 1;
                     if !self.cmake_quoted(from) {
-                        return Carried::CMake(State::Quoted { depth });
+                        return Mode::CMake(State::Quoted { depth });
                     }
                 }
                 b'[' if self.cmake_opens_bracket(0).is_some() => {
@@ -125,7 +125,7 @@ impl Lexer<'_> {
                     let equals = self.cmake_opens_bracket(0).unwrap_or_default();
                     self.at += 2 + equals as usize;
                     if !self.cmake_bracket(from, equals, false) {
-                        return Carried::CMake(State::Bracket { equals, comment: false, depth });
+                        return Mode::CMake(State::Bracket { equals, comment: false, depth });
                     }
                 }
                 _ => {
@@ -142,8 +142,8 @@ impl Lexer<'_> {
             }
         }
         match depth {
-            0 => Carried::Code,
-            depth => Carried::CMake(State::Arguments { depth }),
+            0 => Mode::Code,
+            depth => Mode::CMake(State::Arguments { depth }),
         }
     }
 

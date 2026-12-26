@@ -8,9 +8,9 @@ use std::path::{Path, PathBuf};
 
 use egui::{Key, Modifiers, Ui, pos2};
 use ui::sketch::Mark;
-use work::Work;
 
 use crate::document::doc::{Stamp, stamp};
+use crate::system::work::Work;
 use crate::views::file::{EditState, dot, downcast};
 use crate::views::image::file::{MARKUP_STYLE, POINTER_TOOLS, ZOOMS, zoom};
 use crate::views::image::{Markup, Zoom};

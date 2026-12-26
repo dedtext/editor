@@ -1,0 +1,138 @@
+#!/usr/bin/env -S uv run --quiet --script
+# /// script
+# requires-python = ">=3.11"
+# dependencies = ["pillow>=11"]
+# ///
+"""Draws the README's screenshot, docs/ded.png.
+
+Plays the scripts of shots/readme/ through the editor headlessly in the dark theme, then frames each window as macOS
+does and stacks them. It needs uv, zsh, git and rust-analyzer. The agent in the picture is the stand-in
+shots/readme/agent.
+"""
+
+import os
+import shutil
+import subprocess
+import tempfile
+from datetime import datetime, timedelta
+from pathlib import Path
+
+from PIL import Image, ImageChops, ImageDraw, ImageFilter
+
+ROOT = Path(__file__).resolve().parents[1]
+SAMPLES = ROOT / "shots/readme"
+SHOTS = ROOT / "tmp/shots/readme"
+
+# Each sample project, with a folder that its .gitignore leaves out and the tree shows dimmed.
+PROJECTS = {"tides": "target", "harbor": "node_modules"}
+
+SCALE = 2  # The pixels of a point.
+SMOOTH = 4  # The oversampling of curves.
+# These are in points. The radius and the lights are those of a macOS window that has no toolbar.
+RADIUS, MARGIN, DROP, BLUR = 16, 24, 6, 9
+LIGHTS = [("#ff5f57", "#e0443e"), ("#febc2e", "#dea123"), ("#28c840", "#1aab29")]
+UNLIT = ("#55565c", "#606168")
+# The green window's place, and the step across and down from it to the purple one. The step is the height of the
+# sidebar's tinted head.
+GREEN, STEP = (727, 166), 57
+
+
+def commit(project: Path) -> None:
+    """Commits the project as someone did six days ago, for the branch and the blame of the status line."""
+    date = (datetime.now() - timedelta(days=6, hours=1)).isoformat(timespec="seconds")
+    names = {f"GIT_{role}_{key}": value for role in ("AUTHOR", "COMMITTER")
+             for key, value in (("NAME", "mira"), ("EMAIL", "mira@example.invalid"), ("DATE", date))}
+    env = os.environ | names | {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull}
+    for args in (["init", "-qb", "main"], ["add", "-A"], ["commit", "-qm", "Start"]):
+        subprocess.run(["git", *args], cwd=project, env=env, check=True)
+
+
+def play(stage: Path) -> None:
+    """Plays the script of each project at once."""
+    subprocess.run(["cargo", "build", "--quiet", "-p", "editor", "--features", "play"], cwd=ROOT, check=True)
+    editor = ROOT / os.environ.get("CARGO_TARGET_DIR", "target") / "debug/ded"
+    home = Path.home()
+    env = os.environ | {
+        "TMPDIR": str(stage),
+        "ZDOTDIR": str(SAMPLES),
+        "PATH": f"{SAMPLES}:{os.environ['PATH']}",
+        "RUSTUP_HOME": os.environ.get("RUSTUP_HOME", str(home / ".rustup")),
+        "CARGO_HOME": os.environ.get("CARGO_HOME", str(home / ".cargo")),
+    }
+    env.pop("CARGO_TARGET_DIR", None)
+    # The editor copies the project to a folder named after its process. That folder is made the home, so that the
+    # status line shows ~/harbor. `exec` keeps the process of the shell.
+    launch = 'export HOME="$TMPDIR/ded-play-$1-dark-$$"; exec "$2" --play "$3" --theme dark --out "$4"'
+    runs = []
+    for name in PROJECTS:
+        args = [name, editor, stage / f"{name}.play.ded", SHOTS / name]
+        runs.append((name, subprocess.Popen(["sh", "-c", launch, "sh", *map(str, args)], env=env)))
+    failures = [name for name, run in runs if run.wait() != 0]
+    if failures:
+        raise SystemExit(f"shoot-readme: {', '.join(failures)} failed, with stopped.png in {SHOTS}")
+
+
+def rounded(size: tuple[int, int], inset: int = 0) -> Image.Image:
+    """Masks a window of `size` pixels, `inset` pixels in from its edge."""
+    w, h = (side * SMOOTH for side in size)
+    mask, i = Image.new("L", (w, h)), inset * SMOOTH
+    ImageDraw.Draw(mask).rounded_rectangle((i, i, w - 1 - i, h - 1 - i), RADIUS * SCALE * SMOOTH - i, fill=255)
+    return mask.resize(size, Image.LANCZOS)
+
+
+def window(path: Path, lit: bool) -> Image.Image:
+    """Frames a shot with the traffic lights, the round corners and the thin outline of a window."""
+    shot = Image.open(path).convert("RGBA")
+    k = SCALE * SMOOTH
+    lights = Image.new("RGBA", (76 * k, 32 * k))
+    draw = ImageDraw.Draw(lights)
+    for i, colors in enumerate(LIGHTS):
+        fill, edge = colors if lit else UNLIT
+        x, y, r = 16 + 23 * i, 16, 7
+        draw.ellipse([(x - r) * k, (y - r) * k, (x + r) * k, (y + r) * k], fill, edge, k // 2)
+    shot.alpha_composite(lights.resize((76 * SCALE, 32 * SCALE), Image.LANCZOS))
+    outer = rounded(shot.size)
+    outline = Image.new("RGBA", shot.size, "white")
+    outline.putalpha(ImageChops.subtract(outer, rounded(shot.size, 1)).point(lambda a: a // 4))
+    shot.alpha_composite(outline)
+    shot.putalpha(outer)
+    return shot
+
+
+def stack(windows: list[tuple[Image.Image, tuple[int, int]]]) -> Image.Image:
+    """Stacks windows from back to front, each at its place in points, on a clear ground."""
+    size = [max(at[i] * SCALE + shot.size[i] for shot, at in windows) + 2 * MARGIN * SCALE for i in (0, 1)]
+    picture = Image.new("RGBA", size)
+    for shot, (x, y) in windows:
+        x, y = (MARGIN + x) * SCALE, (MARGIN + y) * SCALE
+        shade = Image.new("L", size)
+        shade.paste(shot.getchannel("A"), (x, y + DROP * SCALE))
+        shadow = Image.new("RGBA", size, "black")
+        shadow.putalpha(shade.filter(ImageFilter.GaussianBlur(BLUR * SCALE)).point(lambda a: int(a * 0.45)))
+        picture.alpha_composite(shadow)
+        picture.alpha_composite(shot, (x, y))
+    return picture
+
+
+def main() -> None:
+    shutil.rmtree(SHOTS, ignore_errors=True)
+    with tempfile.TemporaryDirectory(prefix="ded-readme-") as folder:
+        stage = Path(folder).resolve()
+        for name, ignored in PROJECTS.items():
+            shutil.copy(SAMPLES / f"{name}.play.ded", stage)
+            shutil.copytree(SAMPLES / name, stage / name)
+            (stage / name / ignored).mkdir()
+            commit(stage / name)
+        play(stage)
+    purple = (GREEN[0] + STEP, GREEN[1] + STEP)
+    out = ROOT / "docs/ded.png"
+    stack([
+        (window(SHOTS / "tides/main.png", lit=True), (0, 0)),
+        (window(SHOTS / "tides/green.png", lit=False), GREEN),
+        (window(SHOTS / "harbor/purple.png", lit=True), purple),
+    ]).save(out, optimize=True)
+    print(f"shoot-readme: drew {out}")
+
+
+if __name__ == "__main__":
+    main()

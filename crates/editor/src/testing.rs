@@ -8,6 +8,7 @@ use ui::testing::{Screen, Screenshot, press};
 
 use crate::features::runner::{Reader, Results, Runnable, Scan, Target};
 use crate::filetype::Kind;
+use crate::system::work;
 use crate::workspace::FilePath;
 
 use crate::features::lsp::Server;
@@ -808,7 +809,7 @@ fn waker() -> String {
     let stack = std::backtrace::Backtrace::force_capture().to_string();
     let names = stack.lines().filter_map(|line| Some(line.trim().split_once(": ")?.1));
     let ours = names.filter(|name| {
-        let crates = ["editor::", "<editor::", "ui::", "<ui::", "work::", "<work::"];
+        let crates = ["editor::", "<editor::", "ui::", "<ui::"];
         crates.iter().any(|c| name.starts_with(c)) && !name.contains("editor::testing")
     });
     let names: Vec<&str> = ours.take(3).collect();

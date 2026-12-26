@@ -215,13 +215,13 @@ fn start(exe: &Path, args: &[OsString], dir: &Path) -> Result<()> {
     if editor::launch(exe, args, variables) {
         return Ok(());
     }
-    work::spawn(&mut detached(exe, args, dir)).context("starting the window")?;
+    editor::spawn(&mut detached(exe, args, dir)).context("starting the window")?;
     Ok(())
 }
 
 /// Builds the command that runs `exe` with `args` in `dir` as the detached editor.
 fn detached(exe: &Path, args: &[OsString], dir: &Path) -> Command {
-    let mut command = work::command(exe, args, dir);
+    let mut command = editor::command(exe, args, dir);
     command.env(DETACHED, "1").stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
     command
 }

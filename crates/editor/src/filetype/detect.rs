@@ -169,7 +169,7 @@ pub(super) fn requirements(path: &str, start: &str) -> bool {
     let pip_name = stem.contains("requirements")
         || stem.contains("constraints")
         || folder.rsplit('/').next() == Some("requirements");
-    pip_name && suggested(start, |line| !line.starts_with('#') && lex::requirement_line(line))
+    pip_name && suggested(start, |line| !line.starts_with('#') && lex::pip::is_requirement(line))
 }
 
 /// Whether the file at `path` is an INI file or written like one.

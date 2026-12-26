@@ -6,7 +6,7 @@
 
 use std::hash::BuildHasher;
 
-use lex::CellKind;
+use lex::notebook::CellKind;
 use serde_json::{Map, Value, json};
 
 use crate::filetype::{Codec, Outputs};
@@ -31,7 +31,7 @@ fn served(text: &str) -> String {
     // Whether the lines are the body of a cell in another language, until the next marker.
     let mut foreign = false;
     for (k, line) in lines.iter().enumerate() {
-        if lex::marker(line.trim_end_matches(['\n', '\r'])).is_some() {
+        if lex::notebook::marker(line.trim_end_matches(['\n', '\r'])).is_some() {
             let body: String = lines[k + 1..lines.len().min(k + 3)].concat();
             foreign =
                 crate::features::notebook::magic::parse(&body).is_some_and(|magic| magic.foreign());
@@ -216,7 +216,7 @@ fn notebook(text: &str, original: &str, outputs: Option<&Outputs>) -> String {
 /// A source runs from the line after the marker to the next head, without the blank lines that end it.
 fn split(text: &str) -> Vec<(CellKind, String, String)> {
     let lines: Vec<&str> = text.split('\n').collect();
-    let found = lex::cells(text);
+    let found = lex::notebook::cells(text);
     if found.is_empty() {
         return vec![(CellKind::Code, trimmed(text), String::new())];
     }
@@ -249,7 +249,7 @@ fn prose(lines: &[String]) -> String {
 
 /// Escapes the line `line` of a cell with a `# ` where it would otherwise read as a marker.
 fn escaped(line: &str) -> String {
-    match lex::marker(line) {
+    match lex::notebook::marker(line) {
         Some(_) => format!("# {line}"),
         None => line.to_string(),
     }
@@ -258,7 +258,7 @@ fn escaped(line: &str) -> String {
 /// Restores the line `line` of a cell as [`escaped`] found it.
 fn unescaped(line: &str) -> &str {
     let row = line.strip_suffix('\r').unwrap_or(line);
-    match row.strip_prefix("# ").filter(|rest| lex::marker(rest).is_some()) {
+    match row.strip_prefix("# ").filter(|rest| lex::notebook::marker(rest).is_some()) {
         Some(_) => &line[2..],
         None => line,
     }
@@ -432,7 +432,7 @@ mod tests {
         {"cell_type": "markdown", "metadata": {}, "source": "%% also not\ntext"}
     ], "metadata": {}, "nbformat": 4, "nbformat_minor": 4}"#;
         let text = decode(json).unwrap();
-        assert_eq!(lex::cells(&text).len(), 2);
+        assert_eq!(lex::notebook::cells(&text).len(), 2);
         let cells = parsed_cells(&notebook(&text, json, None));
         assert_eq!(cells[0]["source"], json!(["a = 1\n", "# %% not a cell\n", "b = 2"]));
         assert_eq!(cells[1]["source"], json!(["%% also not\n", "text"]));

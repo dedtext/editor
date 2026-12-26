@@ -15,10 +15,10 @@ use ropey::Rope;
 use crate::document::doc::{self, Replacement};
 use crate::document::workspace::{Change, WorkspaceHistory};
 use crate::document::{TransactionId, file};
+use crate::system::work::{End, Work};
 use crate::window::Tabs;
 use crate::workspace::FilePath;
 use crate::workspace::folders;
-use work::{End, Work};
 
 /// The edits of one file, and the version of its text that they edit where the file is open.
 pub(crate) struct FileEdits {

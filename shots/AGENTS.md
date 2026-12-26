@@ -21,7 +21,7 @@ from its top left, and the window starts at 1100 by 760.
 | Step | What it does |
 | --- | --- |
 | `size <w> <h>` | Sets the size of the window in points. |
-| `window fullscreen`, `window windowed` | Tells the editor whether the window is fullscreen. A windowed one on macOS leaves room for the traffic lights, which the shot does not draw. |
+| `window fullscreen`, `window windowed` | Tells the editor whether the window is fullscreen. A windowed one on macOS leaves room for the traffic lights and has controls that follow its round corners. The shot draws neither the lights nor the corners. |
 | `open <path>` | Opens the file at the path within the copy, as a click in the tree does. |
 | `add <name>` | Adds a copy of the folder `<name>` next to the script to the window, as a second folder. |
 | `wait settled`, `wait <duration>` | Runs frames until the editor settles, or for a duration such as `300ms` or `1.5s`. |

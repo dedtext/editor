@@ -9,10 +9,10 @@ use std::time::Instant;
 
 use ropey::Rope;
 use ui::table::{Cell, Rows};
-use work::{Job, Work};
 
 use super::index::{Index, PAGES};
 use super::{Cells, LEADING, PACE, ReadRows, RowRead, SCAN, Scanned, TableSource, widen};
+use crate::system::work::{Job, Work};
 use crate::views::paged::PageCache;
 
 /// The bytes that may part the fields of a CSV.
@@ -30,7 +30,7 @@ pub(crate) fn separator(text: &Rope) -> u8 {
     let start = String::from(text.slice(..end));
     let score = |sep: u8| {
         let (mut widths, mut fields) = (Vec::new(), 0);
-        lex::csv_fields_from(&start, sep, true, |_, ends, _| {
+        lex::csv::fields_from(&start, sep, true, |_, ends, _| {
             fields += 1;
             if ends && widths.len() < SNIFFED_ROWS {
                 widths.push(fields);
@@ -104,7 +104,7 @@ pub fn scan(text: &Rope, part: usize, mut found: CsvScan, job: Option<&Job<CsvSc
         let slice = String::from(text.byte_slice(from..to));
         // The row being read, which counts only once it ends.
         let (mut column, mut heads) = (0, Vec::new());
-        let open = lex::csv_fields_from(&slice, sep, to == len, |field, ends, start| {
+        let open = lex::csv::fields_from(&slice, sep, to == len, |field, ends, start| {
             match found.heads.is_empty() {
                 true => heads.push(field.into_owned()),
                 false => {
@@ -154,7 +154,7 @@ pub fn scan(text: &Rope, part: usize, mut found: CsvScan, job: Option<&Job<CsvSc
 /// Calls `each` with the fields of every row of `part` until `each` returns false.
 fn rows(part: &str, sep: u8, mut each: impl FnMut(&[Cow<str>]) -> bool) {
     let (mut row, mut going) = (Vec::new(), true);
-    lex::csv_fields_from(part, sep, true, |field, ends, _| {
+    lex::csv::fields_from(part, sep, true, |field, ends, _| {
         if !going {
             return;
         }
@@ -241,7 +241,7 @@ impl Scanned for Csv {
 
     fn starts(&self, part: &str) -> Vec<usize> {
         let (mut starts, mut fresh) = (Vec::new(), true);
-        lex::csv_fields_from(part, self.parted_by(), true, |_, ends, start| {
+        lex::csv::fields_from(part, self.parted_by(), true, |_, ends, start| {
             if fresh {
                 starts.push(start);
             }

@@ -61,7 +61,7 @@ fn a_gutter_action_has_the_key_cursor_and_no_tooltip() {
     let at = editing.frame(Vec::new()).find(crate::icon::PLAY).rect.center();
     for _ in 0..2 {
         let output = editing.output(vec![Event::PointerMoved(at)]);
-        assert_eq!(output.cursor_icon, crate::key_cursor());
+        assert_eq!(output.cursor_icon, crate::theme::key_cursor());
     }
     assert!(!editing.frame(vec![Event::PointerMoved(at)]).has("Build…"));
 }
@@ -491,7 +491,7 @@ fn a_right_click_on_a_blocks_output_opens_its_menu_and_leaves_the_output_selecte
         [crate::menu::Action::new(0, "Stop"), crate::menu::Action::new(1, "Clear Output")];
     let band = Band { lines: 0..2, current: false, status: None, faded: false };
     let editor = CodeEditor { bands: vec![band], ..CodeEditor::default() };
-    let (out, printed) = (Id::unique("out"), "Compiling editor-ui");
+    let (out, printed) = (Id::unique("out"), "Compiling ded-ui");
     let mut picked = None;
     let mut frame = |events| {
         let block =

@@ -1,0 +1,19 @@
+size 900 580
+window windowed
+wait settled
+key cmd+shift+p
+type "Change Workspace Color"
+key enter
+wait settled
+type "purple"
+key enter
+wait settled
+key cmd+t
+wait 2s
+type "agent tiles\n"
+wait 1s
+key cmd+t
+wait 2s
+type "agent\n"
+wait 4s
+shot purple "An agent, with a bell on the other"

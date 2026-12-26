@@ -1,5 +1,5 @@
 use crate::clike::{Byte, CLike, Pending, Syntax};
-use crate::{After, Carried, Fraction, Lexer, Token, name_byte};
+use crate::{After, Fraction, Lexer, Mode, Token, name_byte};
 
 /// The state that a line of Swift carries into the next.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -26,18 +26,18 @@ impl CLike<'_> for Swift {
         ..Syntax::C
     };
 
-    fn resume(&mut self, lexer: &mut Lexer<'_>, carried: Carried) -> Option<Carried> {
-        match carried {
-            Carried::Swift(State::Block { depth }) => lexer.comment(self, 0, depth, false),
-            Carried::Swift(State::Multiline { hashes }) => {
+    fn resume(&mut self, lexer: &mut Lexer<'_>, mode: Mode) -> Option<Mode> {
+        match mode {
+            Mode::Swift(State::Block { depth }) => lexer.comment(self, 0, depth, false),
+            Mode::Swift(State::Multiline { hashes }) => {
                 let closed = lexer.swift_quoted(3, usize::from(hashes));
                 lexer.push(0, Token::String);
-                (!closed).then_some(carried)
+                (!closed).then_some(mode)
             }
             // A shebang is a comment on the first line of a script.
-            Carried::Code if lexer.at(b"#!") => {
+            Mode::Code if lexer.at(b"#!") => {
                 lexer.color_rest(0, Token::Comment);
-                Some(Carried::Code)
+                Some(Mode::Code)
             }
             _ => None,
         }
@@ -70,7 +70,7 @@ impl CLike<'_> for Swift {
         Byte::Read
     }
 
-    fn name(&mut self, lexer: &mut Lexer<'_>, from: usize) -> Option<Carried> {
+    fn name(&mut self, lexer: &mut Lexer<'_>, from: usize) -> Option<Mode> {
         let was = self.pending.at(lexer, from);
         let word = lexer.word();
         let token = match word {
@@ -97,8 +97,8 @@ impl CLike<'_> for Swift {
         None
     }
 
-    fn block(depth: u32, _doc: bool) -> Carried {
-        Carried::Swift(State::Block { depth })
+    fn block(depth: u32, _doc: bool) -> Mode {
+        Mode::Swift(State::Block { depth })
     }
 }
 
@@ -107,7 +107,7 @@ impl Lexer<'_> {
     ///
     /// It returns a state where a multi-line string is still open at the end of the line. A one-line string left open
     /// is colored to the end and carries nothing.
-    fn swift_pound_or_string(&mut self, from: usize) -> Option<Carried> {
+    fn swift_pound_or_string(&mut self, from: usize) -> Option<Mode> {
         let hashes = self.text[self.at..].iter().take_while(|b| **b == b'#').count();
         self.at += hashes;
         if self.peek(0) != Some(b'"') {
@@ -123,7 +123,7 @@ impl Lexer<'_> {
         let closed = self.swift_quoted(quotes, hashes);
         self.push(from, Token::String);
         (!closed && quotes == 3).then(|| {
-            Carried::Swift(State::Multiline { hashes: u8::try_from(hashes).unwrap_or(u8::MAX) })
+            Mode::Swift(State::Multiline { hashes: u8::try_from(hashes).unwrap_or(u8::MAX) })
         })
     }
 

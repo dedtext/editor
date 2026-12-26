@@ -12,7 +12,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::SystemTime;
 
-use work::Work;
+use crate::system::work::{self, Work};
 
 /// The file whose time says when the editor last used a unit that is a folder.
 pub(crate) const USED: &str = ".ded-used";

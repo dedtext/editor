@@ -14,7 +14,6 @@ use std::time::{Duration, Instant, SystemTime};
 
 use ui::Outcome as Face;
 use ui::code::Spine;
-use work::Work;
 
 use super::Output;
 use super::kernel::{
@@ -24,6 +23,7 @@ use crate::filetype::Kind;
 use crate::system::Limits;
 use crate::system::Revision;
 use crate::system::storage::hash;
+use crate::system::work::{self, Work};
 use crate::views::output::{Rich, ended_label, running_label};
 use crate::workspace::FilePath;
 
@@ -123,7 +123,7 @@ struct Printing {
     /// The style that the lines read so far leave set.
     reader: lex::ansi::Reader,
     /// The state of the Python lexer after the last line where that line was of a result.
-    result: Option<lex::Carried>,
+    result: Option<lex::LineState>,
     /// Printed text after the last line break.
     partial: String,
     /// The lines read so far.
@@ -324,11 +324,11 @@ type Restamp = (String, Option<PathStamp>);
 /// Spacing inside a line is dropped where it does not part two words, and blank lines are dropped. Indentation stays.
 pub(crate) fn ran(code: &str) -> u64 {
     let word = |c: char| c.is_alphanumeric() || c == '_';
-    let (mut carried, mut normalized) = (lex::Carried::default(), String::new());
+    let (mut state, mut normalized) = (lex::LineState::default(), String::new());
     for line in code.split('\n') {
-        let lexed = Kind::Python.lang().map(|python| lex::line(python, carried, line));
-        let (tokens, next) = lexed.unwrap_or((Vec::new(), carried));
-        carried = next;
+        let lexed = Kind::Python.lang().map(|python| lex::line(python, state, line));
+        let (tokens, next) = lexed.unwrap_or((Vec::new(), state));
+        state = next;
         let kind = |at: usize| tokens.iter().find(|(r, _)| r.contains(&at)).map(|(_, t)| *t);
         let indent = line.len() - line.trim_start().len();
         let (mut text, mut space) = (line[..indent].to_string(), false);
@@ -1187,10 +1187,10 @@ impl Execution {
         let tokens = match (runs.is_empty(), result) {
             (false, _) => Vec::new(),
             (true, true) => {
-                let carried = printing.result.unwrap_or_default();
-                let lexed = Kind::Python.lang().map(|python| lex::line(python, carried, &text));
-                let (tokens, carried) = lexed.unwrap_or((Vec::new(), carried));
-                printing.result = Some(carried);
+                let state = printing.result.unwrap_or_default();
+                let lexed = Kind::Python.lang().map(|python| lex::line(python, state, &text));
+                let (tokens, state) = lexed.unwrap_or((Vec::new(), state));
+                printing.result = Some(state);
                 // A result that is a string alone on its line is a value, which the lexer would take for a docstring.
                 let value = |(range, token)| match token {
                     lex::Token::Docstring => (range, lex::Token::String),

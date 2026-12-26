@@ -5,13 +5,13 @@ use std::path::{Path, PathBuf};
 use egui::Ui;
 use serde_json::{Value, json};
 use ui::input::{Choice, Mark, Swatch, Tally};
-use work::Work;
 
 use super::{Palette, Picker};
 use crate::document::Doc;
 use crate::filetype::{Formatter, Formatting, Kind, Server, overlay};
 use crate::system::preferences::{self, DECORATIONS, LANGUAGES, SYSTEM_THEME, THEMES};
 use crate::system::state::TintChoice as TintPick;
+use crate::system::work::{self, Work};
 use crate::window::{Command, Effect, ServerChoice, SettingsFile, Tabs, Tool, Window, theme_label};
 use crate::workspace::FilePath;
 use crate::workspace::{files, paths};

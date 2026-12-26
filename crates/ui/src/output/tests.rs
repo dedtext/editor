@@ -82,6 +82,6 @@ fn a_key_over_an_output_shows_the_key_cursor_and_the_output_its_text_cursor() {
         screen.draw(moved.clone(), &mut draw);
         screen.output(moved, &mut draw).cursor_icon
     };
-    assert_eq!(cursor(close), crate::key_cursor());
+    assert_eq!(cursor(close), crate::theme::key_cursor());
     assert_eq!(cursor(line - egui::vec2(200.0, 0.0)), egui::CursorIcon::Text);
 }

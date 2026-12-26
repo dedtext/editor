@@ -12,6 +12,8 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, mpsc};
 use std::time::{Duration, SystemTime};
 
+use crate::system::work;
+
 /// The time between two looks at the executable.
 pub const INTERVAL: Duration = Duration::from_secs(2);
 

@@ -1,6 +1,6 @@
 //! A shared lexing loop for C-like languages.
 
-use crate::{After, Carried, Fraction, Lexer, Token};
+use crate::{After, Fraction, Lexer, Mode, Token};
 
 /// An outcome of a language's hook for the byte at the cursor.
 pub(crate) enum Byte {
@@ -9,7 +9,7 @@ pub(crate) enum Byte {
     /// It read past the byte and what the byte starts.
     Read,
     /// It read past what the byte starts and gives the next line's state.
-    Open(Carried),
+    Open(Mode),
 }
 
 /// The coloring that the last keyword gives the name after it.
@@ -129,9 +129,9 @@ pub(crate) trait CLike<'s>: Sized {
         &Self::CLASSES
     }
 
-    /// Reads what the line before left open in `carried`, and returns the state for the next line where it is still open.
-    fn resume(&mut self, lexer: &mut Lexer<'_>, carried: Carried) -> Option<Carried> {
-        lexer.resume(self, carried)
+    /// Reads what the line before left open in `mode`, and returns the state for the next line where it is still open.
+    fn resume(&mut self, lexer: &mut Lexer<'_>, mode: Mode) -> Option<Mode> {
+        lexer.resume(self, mode)
     }
 
     /// Reads a form of the language's own that starts at `from`.
@@ -144,7 +144,7 @@ pub(crate) trait CLike<'s>: Sized {
     /// Reads and colors the name at `from`.
     ///
     /// It returns the state for the next line where the name starts something that is still open, such as a string.
-    fn name(&mut self, lexer: &mut Lexer<'_>, from: usize) -> Option<Carried>;
+    fn name(&mut self, lexer: &mut Lexer<'_>, from: usize) -> Option<Mode>;
 
     /// Reads a number from its first digit.
     fn number(&mut self, lexer: &mut Lexer<'_>) {
@@ -155,7 +155,7 @@ pub(crate) trait CLike<'s>: Sized {
     /// Reads and colors the rest of a string that `quote` at `from` opened.
     ///
     /// It returns the state for the next line where the string is still open. A plain string ends with its line.
-    fn string(&mut self, lexer: &mut Lexer<'_>, from: usize, quote: u8) -> Option<Carried> {
+    fn string(&mut self, lexer: &mut Lexer<'_>, from: usize, quote: u8) -> Option<Mode> {
         lexer.line_string(from, quote);
         None
     }
@@ -166,16 +166,16 @@ pub(crate) trait CLike<'s>: Sized {
     }
 
     /// Encodes a block comment left open `depth` deep as a state.
-    fn block(depth: u32, doc: bool) -> Carried {
-        Carried::Block { depth, doc }
+    fn block(depth: u32, doc: bool) -> Mode {
+        Mode::Block { depth, doc }
     }
 }
 
 impl Lexer<'_> {
-    /// Lexes the line as the language `lang`, after the state `carried`, and returns the state for the next line.
+    /// Lexes the line as the language `lang`, after the state `mode`, and returns the state for the next line.
     #[inline]
-    pub(crate) fn scan<'s, L: CLike<'s>>(&mut self, mut lang: L, carried: Carried) -> Carried {
-        if let Some(left) = lang.resume(self, carried) {
+    pub(crate) fn scan<'s, L: CLike<'s>>(&mut self, mut lang: L, mode: Mode) -> Mode {
+        if let Some(left) = lang.resume(self, mode) {
             return left;
         }
         let (syntax, classes) = (lang.syntax(), lang.classes());
@@ -223,20 +223,16 @@ impl Lexer<'_> {
                 return left;
             }
         }
-        Carried::Code
+        Mode::Code
     }
 
     /// Reads the block comment or string that the line before left open.
     ///
     /// It returns the state for the next line where the comment or string is still open.
-    pub(crate) fn resume<'s, L: CLike<'s>>(
-        &mut self,
-        lang: &mut L,
-        carried: Carried,
-    ) -> Option<Carried> {
-        match carried {
-            Carried::Block { depth, doc } => self.comment(lang, 0, depth, doc),
-            Carried::Quoted { quote } => lang.string(self, 0, quote),
+    pub(crate) fn resume<'s, L: CLike<'s>>(&mut self, lang: &mut L, mode: Mode) -> Option<Mode> {
+        match mode {
+            Mode::Block { depth, doc } => self.comment(lang, 0, depth, doc),
+            Mode::Quoted { quote } => lang.string(self, 0, quote),
             _ => None,
         }
     }
@@ -248,7 +244,7 @@ impl Lexer<'_> {
         from: usize,
         depth: u32,
         doc: bool,
-    ) -> Option<Carried> {
+    ) -> Option<Mode> {
         let Syntax { block: [open, close], nests, .. } = lang.syntax();
         let token = if doc { Token::Docstring } else { Token::Comment };
         let depth = if nests {

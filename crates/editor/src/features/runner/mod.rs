@@ -15,12 +15,12 @@ use std::time::{Duration, Instant};
 
 use ropey::Rope;
 use ui::Outcome as Face;
-use work::{End, Stdin, Work};
 
 use crate::document::doc::{after_splice, line};
 use crate::document::marks::{self, Layer, Reset};
 use crate::document::{Doc, DocId, Splice};
 use crate::filetype::Kind;
+use crate::system::work::{self, End, Stdin, Work};
 use crate::system::{Revision, Seen};
 use crate::workspace::FilePath;
 use crate::workspace::paths;

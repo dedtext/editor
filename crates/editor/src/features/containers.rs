@@ -13,12 +13,12 @@ use std::time::{Duration, Instant};
 
 use ui::Outcome as Face;
 use ui::code::{CodeEditor, LineKey};
-use work::{End, Stdin, Work};
 
 use crate::document::{Doc, DocId};
 use crate::filetype::Kind;
 use crate::focus::ViewId;
 use crate::system::engine::Engine;
+use crate::system::work::{self, End, Stdin, Work};
 use crate::system::{Revision, Seen};
 use crate::window::{Extension, Window};
 use crate::workspace::FilePath;

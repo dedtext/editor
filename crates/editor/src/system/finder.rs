@@ -17,6 +17,8 @@ use objc2_app_kit::{
 };
 use objc2_foundation::{NSArray, NSDictionary, NSError, NSObjectProtocol, NSString, NSURL};
 
+use crate::system::work;
+
 /// The files that Finder sent since the last [`take`].
 static OPENED: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
 /// Whether the Apple Event that launched the app arrived.

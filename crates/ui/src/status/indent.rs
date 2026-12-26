@@ -10,7 +10,7 @@ use super::{divider, opened};
 use crate::theme::{HINT, theme};
 
 /// The indents that the card offers, in its order.
-pub const INDENTS: [Indent; 4] =
+pub(crate) const INDENTS: [Indent; 4] =
     [Indent::Spaces(2), Indent::Spaces(4), Indent::Spaces(8), Indent::Tabs];
 
 /// The choice that a click in the card makes.

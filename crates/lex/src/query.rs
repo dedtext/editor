@@ -2,7 +2,7 @@
 //!
 //! A capture is a type and a predicate a function. A node's name and a field are plain, since nearly every word is one.
 
-use crate::{Carried, Lexer, Token};
+use crate::{Lexer, Mode, Token};
 
 /// Whether `b` may be in the name of a node, a field, a capture or a predicate.
 fn name_byte(b: u8) -> bool {
@@ -10,7 +10,7 @@ fn name_byte(b: u8) -> bool {
 }
 
 impl Lexer<'_> {
-    pub(crate) fn query(&mut self) -> Carried {
+    pub(crate) fn query(&mut self) -> Mode {
         while let Some(b) = self.peek(0) {
             let from = self.at;
             let text = self.text;
@@ -48,7 +48,7 @@ impl Lexer<'_> {
                 _ => self.step(),
             }
         }
-        Carried::Code
+        Mode::Code
     }
 }
 

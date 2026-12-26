@@ -15,8 +15,8 @@ use serde_json::{Value, json};
 
 use crate::filetype::Kind;
 use crate::system::storage;
+use crate::system::work::{self, End, Stdin, Work};
 use ui::table::Sample;
-use work::{End, Stdin, Work};
 
 use super::slices::Part;
 

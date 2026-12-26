@@ -8,7 +8,8 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
 
-use lex::{Lang, Marks, Scheme};
+use lex::Lang;
+use lex::custom::{Marks, Scheme};
 
 use super::{
     AUTOMATIC, Argv, Formatter, FormatterSpec, Formatting, Host, Install, Kind, LANGUAGE_SERVER,
@@ -46,7 +47,7 @@ pub(super) struct Row {
 /// The lexer of a language file, in place of the builtin lexer and comment mark.
 #[derive(Clone, Copy)]
 pub(super) struct RowLexer {
-    /// None past the number of schemes that [`lex::publish`] takes.
+    /// None past the number of schemes that [`lex::custom::set_schemes`] takes.
     pub(super) lang: Option<Lang>,
     pub(super) comment: Option<&'static str>,
 }
@@ -302,7 +303,7 @@ fn lexers(files: &BTreeMap<String, LanguageFile>) -> BTreeMap<String, RowLexer> 
         let comment = lexer.comment.as_ref().map(|mark| intern(&format!("{mark} ")));
         lexers.push((stem.clone(), comment));
     }
-    let langs = lex::publish(schemes);
+    let langs = lex::custom::set_schemes(schemes);
     let lexers = lexers.into_iter().zip(langs);
     lexers.map(|((stem, comment), lang)| (stem, RowLexer { lang, comment })).collect()
 }

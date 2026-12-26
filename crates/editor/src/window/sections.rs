@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use crate::document::Doc;
 use crate::focus::ViewId;
 use crate::system::instance::Sent;
+use crate::system::work;
 use crate::window::directory::{self, Arrival};
 use crate::window::{
     Choices, Confirmation, Extensions, Panel, Purpose, Root, Scope, Subject, Window, suggested_name,

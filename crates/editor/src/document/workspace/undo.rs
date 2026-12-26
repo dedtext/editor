@@ -5,11 +5,10 @@
 
 use std::path::PathBuf;
 
-use work::Work;
-
 use super::{Change, Disk, WorkspaceHistory};
 use crate::document::TransactionId;
 use crate::document::history::{Applied, Transaction, apply_all};
+use crate::system::work::Work;
 use crate::window::{Choice, Choices, Confirmation, Modal, Reply, Shared, Subject, Tabs, Window};
 use crate::workspace::FilePath;
 use crate::workspace::folders::label;

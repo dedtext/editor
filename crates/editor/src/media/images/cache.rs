@@ -12,11 +12,11 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use ui::code::{CodeFence, ImageState};
-use work::Work;
 
 use crate::document::doc::{Stamp, stamp};
 use crate::system::Limits;
 use crate::system::preferences::Trusted;
+use crate::system::work::Work;
 use crate::workspace::paths;
 
 use super::{Image, Svg, ToSvg};

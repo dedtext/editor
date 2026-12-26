@@ -15,7 +15,6 @@ use serde::Deserialize;
 use serde::de::{Deserializer as _, IgnoredAny, MapAccess, Visitor};
 use serde_json::value::RawValue;
 use ui::table::{Cell, Rows};
-use work::{Job, Work};
 
 use super::index::{Index, PAGES};
 use super::{
@@ -23,6 +22,7 @@ use super::{
     widen_figure,
 };
 use crate::filetype::Kind as FileKind;
+use crate::system::work::{Job, Work};
 use crate::views::Preview;
 use crate::views::file::dot;
 use crate::views::paged::PageCache;

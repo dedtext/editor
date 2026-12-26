@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Sender};
 use std::time::{Duration, Instant};
 
-use work::{Job, Stdin, Work};
+use crate::system::work::{self, Job, Stdin, Work};
 
 /// The most bytes that one read of the pty takes.
 const CHUNK: usize = 64 << 10;
@@ -83,7 +83,7 @@ impl Pty {
         let detach = Arc::new(AtomicBool::new(false));
         let detaching = Arc::clone(&detach);
         let work = Work::start(ctx, None, move |job| {
-            let process = job.spawn(command, Stdin::Kept)?;
+            let process = job.spawn(command, Stdin::FromCommand)?;
             // The `Command` that held the far side is gone, so the far side closes once the child and its children
             // close it.
             job.send(Output::Started(process.id()));

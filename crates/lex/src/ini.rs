@@ -1,7 +1,7 @@
 //! INI and the files that share its form, such as systemd units, desktop entries, Git's config and `.editorconfig`.
 
 use crate::look::Next;
-use crate::{Carried, Lexer, Token, quantity, variable};
+use crate::{Lexer, Mode, Token, quantity, variable};
 
 /// The state that a line carries into the next when a `\` at its end continues its value.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
@@ -13,23 +13,23 @@ fn constant(word: &str) -> bool {
 }
 
 impl Lexer<'_> {
-    pub(crate) fn ini(&mut self, carried: Carried) -> Carried {
+    pub(crate) fn ini(&mut self, mode: Mode) -> Mode {
         let text = self.text;
         let end = self.trim();
         let Some(&first) = text.get(self.at).filter(|_| self.at < end) else {
-            return Carried::Code;
+            return Mode::Code;
         };
         if matches!(first, b'#' | b';') {
             // systemd ignores a comment between continued lines, so the value still goes on after it.
             self.run_to(end, Token::Comment);
-            return carried;
+            return mode;
         }
-        if carried == Carried::Ini(State) {
+        if mode == Mode::Ini(State) {
             return self.ini_value(end);
         }
         if first == b'[' {
             self.ini_section(end);
-            return Carried::Code;
+            return Mode::Code;
         }
         let separator = text[self.at..end].iter().position(|b| matches!(b, b'=' | b':'));
         let Some(separator) = separator.map(|offset| self.at + offset) else {
@@ -38,7 +38,7 @@ impl Lexer<'_> {
             if !text[self.at..end].iter().any(u8::is_ascii_whitespace) {
                 self.run_to(end, Token::Key);
             }
-            return Carried::Code;
+            return Mode::Code;
         };
         let key = separator
             - text[..separator].iter().rev().take_while(|b| b.is_ascii_whitespace()).count();
@@ -82,7 +82,7 @@ impl Lexer<'_> {
     ///   - a word that is a quantity, such as `:80` or `10.0.0.0/8`, is a number, as in nginx and Caddy;
     ///   - a specifier such as `%i` and a variable such as `${HOME}` are defined, as nginx's `$host` and Caddy's
     ///     `{host}` are.
-    fn ini_value(&mut self, end: usize) -> Carried {
+    fn ini_value(&mut self, end: usize) -> Mode {
         let text = self.text;
         let continued = text[..end].ends_with(b"\\");
         let value = &text[self.at..end];
@@ -94,11 +94,11 @@ impl Lexer<'_> {
                     .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'+' | b'_'));
         if number {
             self.run_to(end, Token::Number);
-            return Carried::Code;
+            return Mode::Code;
         }
         if std::str::from_utf8(value).is_ok_and(constant) {
             self.run_to(end, Token::Keyword);
-            return Carried::Code;
+            return Mode::Code;
         }
         let (mut at, mut plain) = (self.at, self.at);
         while at < end {
@@ -111,7 +111,7 @@ impl Lexer<'_> {
             }
         }
         self.ini_string(plain, end);
-        if continued { Carried::Ini(State) } else { Carried::Code }
+        if continued { Mode::Ini(State) } else { Mode::Code }
     }
 
     /// Colors the part of a value from `from` up to `end`.

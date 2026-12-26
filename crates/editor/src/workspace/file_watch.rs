@@ -6,6 +6,7 @@
 //! Only the first files have a descriptor each, because macOS gives an app 256 by default.
 //! The watch does not see a later file that is written in place.
 
+use crate::system::work;
 use crate::workspace::FilePath;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -88,6 +89,7 @@ mod kqueue {
     use std::sync::{Arc, Mutex};
 
     use super::Watch;
+    use crate::system::work;
 
     /// The changes to a file that make it read again.
     const FILE_NOTES: u32 = libc::NOTE_WRITE
@@ -252,6 +254,7 @@ mod poll {
     use std::time::Duration;
 
     use super::Watch;
+    use crate::system::work;
 
     /// The seconds between the reads of the files' stamps.
     const POLL: Duration = Duration::from_secs(2);

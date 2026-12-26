@@ -7,8 +7,9 @@ use std::borrow::Cow;
 use std::ops::Range;
 use std::sync::Arc;
 
+use super::marker::retitled;
 use egui::{Key, KeyboardShortcut, Modifiers, Response, Ui, UiBuilder};
-use lex::{CellKind, retitled};
+use lex::notebook::CellKind;
 use ropey::Rope;
 use ui::Outcome as Face;
 use ui::code::{Band, CodeEditor, Edits, LineKey, Spine};
@@ -1505,7 +1506,7 @@ pub(super) fn rekinded(
     let line = chars(text, cell.marker.clone());
     let line = line.trim_end_matches(['\n', '\r']);
     let end = cell.marker.start + line.chars().count();
-    let marker = lex::rekinded(line, kind);
+    let marker = super::marker::rekinded(line, kind);
     let original = chars(text, cell.body.clone());
     // The magic of another language is taken out, and the one named goes where the cell's first line starts.
     let mut body = original.clone();

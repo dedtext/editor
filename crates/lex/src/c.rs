@@ -1,7 +1,7 @@
 use crate::clike::{Byte, CLike, Syntax};
 use crate::look::{Bracket, Look};
 use crate::objc::Objc;
-use crate::{Carried, Lexer, Token, conventional, name_byte, name_start};
+use crate::{Lexer, Mode, Token, conventional, name_byte, name_start};
 
 /// The longest delimiter of a C++ raw string.
 const DELIMITER: usize = 16;
@@ -33,16 +33,16 @@ impl CLike<'_> for C {
         ..Syntax::C
     };
 
-    fn resume(&mut self, lexer: &mut Lexer<'_>, carried: Carried) -> Option<Carried> {
-        let Carried::C(state) = carried else {
-            if carried == Carried::Code {
+    fn resume(&mut self, lexer: &mut Lexer<'_>, mode: Mode) -> Option<Mode> {
+        let Mode::C(state) = mode else {
+            if mode == Mode::Code {
                 lexer.c_directive();
             }
             return None;
         };
         match state {
-            State::Block => (!lexer.closes(0, b"*/", Token::Comment)).then_some(carried),
-            State::Line => lexer.comment_continues(0).then_some(carried),
+            State::Block => (!lexer.closes(0, b"*/", Token::Comment)).then_some(mode),
+            State::Line => lexer.comment_continues(0).then_some(mode),
             State::Quoted => lexer.c_quoted(0),
             State::Raw { delimiter, len } => lexer.c_raw(0, delimiter, len),
         }
@@ -52,7 +52,7 @@ impl CLike<'_> for C {
         match b {
             b'/' if lexer.peek(1) == Some(b'/') => {
                 let open = lexer.comment_continues(from);
-                return if open { Byte::Open(Carried::C(State::Line)) } else { Byte::Read };
+                return if open { Byte::Open(Mode::C(State::Line)) } else { Byte::Read };
             }
             b'/' if lexer.peek(1) == Some(b'*') => return Byte::Shared,
             b'@' if self.objc.is_some() => {
@@ -71,12 +71,12 @@ impl CLike<'_> for C {
         Byte::Read
     }
 
-    fn name(&mut self, lexer: &mut Lexer<'_>, from: usize) -> Option<Carried> {
+    fn name(&mut self, lexer: &mut Lexer<'_>, from: usize) -> Option<Mode> {
         lexer.c_name(from, self.objc)
     }
 
     /// A string in double quotes may continue on the next line after a backslash, while a char ends with its line.
-    fn string(&mut self, lexer: &mut Lexer<'_>, from: usize, quote: u8) -> Option<Carried> {
+    fn string(&mut self, lexer: &mut Lexer<'_>, from: usize, quote: u8) -> Option<Mode> {
         if quote == b'"' {
             return lexer.c_quoted(from);
         }
@@ -84,8 +84,8 @@ impl CLike<'_> for C {
         None
     }
 
-    fn block(_depth: u32, _doc: bool) -> Carried {
-        Carried::C(State::Block)
+    fn block(_depth: u32, _doc: bool) -> Mode {
+        Mode::C(State::Block)
     }
 }
 
@@ -93,19 +93,19 @@ impl Lexer<'_> {
     /// Colors the rest of a string after its opening quote from `from`.
     ///
     /// It returns a state only where the string is still open and a backslash ends the line.
-    pub(crate) fn c_quoted(&mut self, from: usize) -> Option<Carried> {
-        self.quoted_continues(from).then_some(Carried::C(State::Quoted))
+    pub(crate) fn c_quoted(&mut self, from: usize) -> Option<Mode> {
+        self.quoted_continues(from).then_some(Mode::C(State::Quoted))
     }
 
     /// Colors from `from` the rest of a raw string.
-    fn c_raw(&mut self, from: usize, delimiter: [u8; DELIMITER], len: u8) -> Option<Carried> {
+    fn c_raw(&mut self, from: usize, delimiter: [u8; DELIMITER], len: u8) -> Option<Mode> {
         let mut close = [0; DELIMITER + 2];
         let size = usize::from(len).min(DELIMITER);
         close[0] = b')';
         close[1..=size].copy_from_slice(&delimiter[..size]);
         close[size + 1] = b'"';
         let closed = self.closes(from, &close[..size + 2], Token::String);
-        (!closed).then_some(Carried::C(State::Raw { delimiter, len }))
+        (!closed).then_some(Mode::C(State::Raw { delimiter, len }))
     }
 
     /// Colors a preprocessor directive as a keyword where the line starts with `#`, and the header of an `#include`.
@@ -125,7 +125,7 @@ impl Lexer<'_> {
     /// Reads a name at `from` or a string after its prefix.
     ///
     /// It returns a state where a string after the name is still open at the end of the line.
-    fn c_name(&mut self, from: usize, objc: Option<Objc>) -> Option<Carried> {
+    fn c_name(&mut self, from: usize, objc: Option<Objc>) -> Option<Mode> {
         let word = self.word();
         let next = self.peek(0);
         let token = match word {
@@ -182,7 +182,7 @@ impl Lexer<'_> {
     }
 
     /// Reads a raw string after its `R"`.
-    fn c_raw_open(&mut self, from: usize) -> Option<Carried> {
+    fn c_raw_open(&mut self, from: usize) -> Option<Mode> {
         let rest = self.text.get(self.at..).unwrap_or_default();
         // A delimiter is printable ASCII other than a space, a paren, a backslash or a quote.
         let size = rest

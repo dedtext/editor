@@ -1,12 +1,12 @@
-use crate::{After, Carried, Lexer, Token, lowered, name_byte};
+use crate::{After, Lexer, Mode, Token, lowered, name_byte};
 
 /// The longest word that can be a keyword, kind or standard function.
 const LONGEST: usize = 24;
 
 impl Lexer<'_> {
-    pub(crate) fn vhdl(&mut self, carried: Carried) -> Carried {
-        if carried == Carried::BLOCK && !self.closes(0, b"*/", Token::Comment) {
-            return carried;
+    pub(crate) fn vhdl(&mut self, mode: Mode) -> Mode {
+        if mode == Mode::BLOCK && !self.closes(0, b"*/", Token::Comment) {
+            return mode;
         }
         let mut after = After::Nothing;
         while let Some(b) = self.peek(0) {
@@ -19,7 +19,7 @@ impl Lexer<'_> {
                 b'/' if self.peek(1) == Some(b'*') => {
                     self.at += 2;
                     if !self.closes(from, b"*/", Token::Comment) {
-                        return Carried::BLOCK;
+                        return Mode::BLOCK;
                     }
                 }
                 b'"' => {
@@ -50,7 +50,7 @@ impl Lexer<'_> {
                 _ => self.step(),
             }
         }
-        Carried::Code
+        Mode::Code
     }
 
     /// Reads a string from its opening quote.

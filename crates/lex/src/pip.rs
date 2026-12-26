@@ -1,4 +1,4 @@
-use crate::{Carried, Lexer, Token};
+use crate::{Lexer, Mode, Token};
 
 /// The words that join environment markers.
 const JOINERS: &[&str] = &["and", "or", "in", "not"];
@@ -9,7 +9,7 @@ const COMPARISONS: &[u8] = b"=<>!~";
 /// Whether `line` reads as a line of a requirements file.
 ///
 /// The line may be blank, a `#` comment, an option such as `-r base.txt`, or a requirement such as `flask[async]>=3`.
-pub fn requirement_line(line: &str) -> bool {
+pub fn is_requirement(line: &str) -> bool {
     let line = line.trim();
     let bytes = line.as_bytes();
     match bytes.first() {
@@ -52,16 +52,16 @@ enum Part {
 }
 
 impl Lexer<'_> {
-    pub(crate) fn pip(&mut self) -> Carried {
+    pub(crate) fn pip(&mut self) -> Mode {
         let text = self.text;
         self.requirements_skip_spaces();
         let Some(&first) = text.get(self.at) else {
-            return Carried::Code;
+            return Mode::Code;
         };
         let mut part = Part::Versions;
         if first.is_ascii_alphanumeric() {
             let Some(name) = project_name(&text[self.at..]) else {
-                return Carried::Code;
+                return Mode::Code;
             };
             let from = self.at;
             self.at += name;
@@ -130,7 +130,7 @@ impl Lexer<'_> {
                 _ => self.step(),
             }
         }
-        Carried::Code
+        Mode::Code
     }
 
     /// Colors an option such as `-r`, `--index-url` or `--hash=sha256:…` and the value that follows it.

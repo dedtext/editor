@@ -6,6 +6,7 @@ use std::io::{Read as _, Write as _};
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 
+use crate::system::work::{self, End, Work};
 use crate::workspace::FilePath;
 use std::sync::Arc;
 
@@ -16,7 +17,6 @@ use crate::document::marks::{Context, Layers, Reset};
 use crate::document::{BOM, Config, DocId, History, Syntax, Text, TextView, TransactionId};
 use crate::focus::ViewId;
 use crate::system::Revision;
-use work::{End, Work};
 
 /// The count of recent edits that a file keeps.
 const EDITS: usize = 64;

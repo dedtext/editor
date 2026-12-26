@@ -7,7 +7,7 @@
 //! - the body of a directive whose body is code, such as `.. code-block:: python`, which is lexed in its language.
 
 use crate::look::Next;
-use crate::{Carried, Lang, Lexer, Token};
+use crate::{Lang, Lexer, Mode, Token};
 
 /// The kind of the lines of an indented block.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -46,20 +46,20 @@ fn leading_blanks(text: &[u8]) -> usize {
 }
 
 impl Lexer<'_> {
-    pub(crate) fn rst(&mut self, carried: Carried) -> Carried {
+    pub(crate) fn rst(&mut self, mode: Mode) -> Mode {
         let text = self.text;
         let indent = leading_blanks(text);
         let blank = text[indent..].iter().all(|b| b.is_ascii_whitespace());
-        if let Carried::Indented { indent: base, block, lang, inner } = carried {
+        if let Mode::Indented { indent: base, block, lang, inner } = mode {
             if blank {
-                return carried;
+                return mode;
             }
             if indent > base as usize {
                 return self.rst_indented(indent, base, block, lang, inner);
             }
         }
         if blank {
-            return Carried::Code;
+            return Mode::Code;
         }
         self.rst_line(indent)
     }
@@ -72,20 +72,20 @@ impl Lexer<'_> {
         block: Block,
         lang: Option<Lang>,
         inner: crate::Embedded,
-    ) -> Carried {
+    ) -> Mode {
         let end = self.text.len();
         match block {
             Block::Comment => {
                 self.at = indent;
                 self.color_rest(indent, Token::Comment);
-                return Carried::Indented { indent: base, block, lang, inner };
+                return Mode::Indented { indent: base, block, lang, inner };
             }
             Block::Options if self.text[indent] == b':' => {
                 self.at = indent;
                 if self.rst_field() {
                     self.skip_blanks();
                     self.run_to(end, Token::String);
-                    return Carried::Indented { indent: base, block, lang, inner };
+                    return Mode::Indented { indent: base, block, lang, inner };
                 }
             }
             _ => {}
@@ -93,11 +93,11 @@ impl Lexer<'_> {
         let Some(lang) = lang else {
             self.at = end;
             self.push(indent, Token::String);
-            return Carried::Indented { indent: base, block: Block::Code, lang, inner };
+            return Mode::Indented { indent: base, block: Block::Code, lang, inner };
         };
         let text = std::str::from_utf8(self.text).unwrap_or_default();
-        let inner = crate::line_into(lang, self.fences, inner.into(), text, &mut self.tokens);
-        Carried::Indented {
+        let inner = crate::lex_into(lang, self.fences, inner.into(), text, &mut self.tokens);
+        Mode::Indented {
             indent: base,
             block: Block::Code,
             lang: Some(lang),
@@ -106,7 +106,7 @@ impl Lexer<'_> {
     }
 
     /// Colors a line outside every indented block.
-    fn rst_line(&mut self, indent: usize) -> Carried {
+    fn rst_line(&mut self, indent: usize) -> Mode {
         let text = self.text;
         let end = text.len() - text.iter().rev().take_while(|b| b.is_ascii_whitespace()).count();
         let rest = &text[indent..end];
@@ -120,7 +120,7 @@ impl Lexer<'_> {
         if let Some(token) = whole {
             self.at = end;
             self.push(indent, token);
-            return Carried::Code;
+            return Mode::Code;
         }
         if rest == b".." || rest.starts_with(b".. ") {
             return self.rst_explicit(indent, end);
@@ -131,7 +131,7 @@ impl Lexer<'_> {
             || rest.starts_with(b"... ")
         {
             self.rst_doctest(indent);
-            return Carried::Code;
+            return Mode::Code;
         }
         self.at = indent;
         // The column that a literal block under the line must be set in past, which is that of the text of a list item.
@@ -153,28 +153,23 @@ impl Lexer<'_> {
         }
         self.rst_inline(end, row);
         if !rest.ends_with(b"::") {
-            return Carried::Code;
+            return Mode::Code;
         }
         if self.tokens.last().is_none_or(|(range, _)| range.end <= end - 2) {
             self.at = end;
             self.push(end - 2, Token::Comment);
         }
-        Carried::Indented {
-            indent: base as u32,
-            block: Block::Code,
-            lang: None,
-            inner: Carried::Code,
-        }
+        Mode::Indented { indent: base as u32, block: Block::Code, lang: None, inner: Mode::Code }
     }
 
     /// Colors a line of explicit markup.
-    fn rst_explicit(&mut self, indent: usize, end: usize) -> Carried {
+    fn rst_explicit(&mut self, indent: usize, end: usize) -> Mode {
         let text = self.text;
-        let comment = Carried::Indented {
+        let comment = Mode::Indented {
             indent: indent as u32,
             block: Block::Comment,
             lang: None,
-            inner: Carried::Code,
+            inner: Mode::Code,
         };
         self.at = indent + 2;
         self.push(indent, Token::Comment);
@@ -199,7 +194,7 @@ impl Lexer<'_> {
                     self.push(from, Token::Defined);
                     self.skip_blanks();
                     self.run_to(end, Token::Comment);
-                    return Carried::Code;
+                    return Mode::Code;
                 }
             }
             Some(b'[') => {
@@ -208,7 +203,7 @@ impl Lexer<'_> {
                     self.push(from, Token::Defined);
                     self.skip_blanks();
                     self.rst_inline(end, false);
-                    return Carried::Code;
+                    return Mode::Code;
                 }
             }
             Some(b'|') => {
@@ -228,7 +223,7 @@ impl Lexer<'_> {
             .or_else(|| text[name + length..end].starts_with(b"::").then_some(length));
         let Some(close) = close.filter(|&close| close > 0) else {
             if self.at > from {
-                return Carried::Code;
+                return Mode::Code;
             }
             self.color_rest(from, Token::Comment);
             return comment;
@@ -247,13 +242,13 @@ impl Lexer<'_> {
         let lang = body(self, &text[name..name + close], argument);
         self.rst_inline(end, false);
         match lang {
-            Some(lang) => Carried::Indented {
+            Some(lang) => Mode::Indented {
                 indent: indent as u32,
                 block: Block::Options,
                 lang,
-                inner: Carried::Code,
+                inner: Mode::Code,
             },
-            None => Carried::Code,
+            None => Mode::Code,
         }
     }
 
@@ -269,7 +264,7 @@ impl Lexer<'_> {
         let mut code = String::from_utf8_lossy(self.text).into_owned();
         code.replace_range(..prompt, &" ".repeat(prompt));
         let mut tokens = Vec::new();
-        crate::line_into(python, self.fences, Carried::Code, &code, &mut tokens);
+        crate::lex_into(python, self.fences, Mode::Code, &code, &mut tokens);
         self.tokens.extend(tokens);
         self.at = self.text.len();
     }
@@ -492,7 +487,7 @@ fn list_marker(line: &[u8]) -> Option<usize> {
 
 #[cfg(test)]
 mod tests {
-    use crate::{Carried, Fences, Lang, Token, line, line_into};
+    use crate::{Fences, Lang, Mode, Token, lex_into, lex_line};
 
     const FENCES: Fences = Fences(|name| match name {
         "python" | "py" => Some(Lang::Python),
@@ -502,12 +497,12 @@ mod tests {
     });
 
     fn lexed(lines: &[&str]) -> Vec<Vec<(String, Token)>> {
-        let mut carried = Carried::Code;
+        let mut mode = Mode::Code;
         let mut tokens = Vec::new();
         lines
             .iter()
             .map(|text| {
-                carried = line_into(Lang::Rst, FENCES, carried, text, &mut tokens);
+                mode = lex_into(Lang::Rst, FENCES, mode, text, &mut tokens);
                 tokens
                     .iter()
                     .map(|(range, token)| (text[range.clone()].to_string(), *token))
@@ -593,7 +588,7 @@ mod tests {
         assert_eq!(lines[1], [run(":linenos:", Token::Key)]);
         assert_eq!(
             lines[3],
-            line(Lang::Python, Carried::Code, "   def f(): pass")
+            lex_line(Lang::Python, Mode::Code, "   def f(): pass")
                 .0
                 .iter()
                 .map(|(range, token)| (("   def f(): pass")[range.clone()].to_string(), *token))
@@ -649,7 +644,7 @@ mod tests {
 
     #[test]
     fn a_fence_does_not_hold_restructured_text() {
-        let carried = line_into(Lang::Markdown, FENCES, Carried::Code, "```rst", &mut Vec::new());
-        assert!(matches!(carried, Carried::Fence { lang: None, .. }));
+        let mode = lex_into(Lang::Markdown, FENCES, Mode::Code, "```rst", &mut Vec::new());
+        assert!(matches!(mode, Mode::Fence { lang: None, .. }));
     }
 }

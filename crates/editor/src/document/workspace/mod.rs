@@ -8,6 +8,7 @@ use std::sync::Arc;
 use crate::document::history::{Edit, Transaction};
 use crate::document::{History, TransactionId, file};
 use crate::system::trash;
+use crate::system::work;
 use crate::window::Tabs;
 use crate::workspace::FilePath;
 use crate::workspace::paths;

@@ -484,7 +484,8 @@ mod tests {
     #[test]
     fn every_step_is_colored_as_a_keyword() {
         for step in STEPS {
-            let mut syntax = crate::document::Syntax::from_kind(Some(crate::filetype::Kind::Play));
+            let mut syntax =
+                crate::document::Syntax::from_kind(Some(crate::filetype::Kind::DedPlay));
             let colors = crate::testing::colors(&mut syntax, step);
             assert_eq!(colors.first(), Some(&(*step, lex::Token::Keyword)), "{step}");
         }

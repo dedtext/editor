@@ -14,7 +14,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 mod group;
-#[cfg(any(test, feature = "testing"))]
+#[cfg(test)]
 pub mod testing;
 mod waker;
 
@@ -143,6 +143,7 @@ impl<T: Send + 'static> Work<T> {
     }
 
     /// Runs `body` as [`Work::start`] does, waking the viewport of `waker` in place of the one drawing now.
+    #[cfg(feature = "webview")]
     pub fn start_for(
         waker: &Waker,
         deadline: Option<Duration>,
@@ -170,7 +171,7 @@ impl<T: Send + 'static> Work<T> {
     ) -> Work<T> {
         let (sender, items) = mpsc::channel();
         let (end, cancelled, groups) = (OnceLock::new(), AtomicBool::new(false), Mutex::default());
-        #[cfg(any(test, feature = "testing"))]
+        #[cfg(test)]
         let running = deadline.map(|_| testing::Running::start(waker.ctx()));
         if let Some(deadline) = deadline {
             waker.wake_after(deadline);
@@ -179,7 +180,7 @@ impl<T: Send + 'static> Work<T> {
         let shared = Arc::new(Shared { end, cancelled, groups, grace, waker });
         let job = Job { sender, shared: shared.clone() };
         let spawned = thread::Builder::new().stack_size(STACK).spawn(move || {
-            #[cfg(any(test, feature = "testing"))]
+            #[cfg(test)]
             let _running = running;
             let result = catch_unwind(AssertUnwindSafe(|| body(&job)));
             // The end borrows the panic's payload, because dropping a payload can panic too.
@@ -269,6 +270,7 @@ impl<T> Job<T> {
     }
 
     /// Lets go of the groups of its processes, so that they outlive the job and the editor.
+    #[cfg(unix)]
     pub fn release(&self) {
         let groups = std::mem::take(&mut *lock(&self.shared.groups));
         lock(&GROUPS).retain(|g| !groups.contains(g));
@@ -309,12 +311,13 @@ impl<T> Job<T> {
         let program = Path::new(command.get_program()).file_name().unwrap_or_default();
         let program = program.to_string_lossy().into_owned();
         match stdin {
-            Stdin::Kept => {}
+            #[cfg(unix)]
+            Stdin::FromCommand => {}
             Stdin::Closed => _ = command.stdin(Stdio::null()),
             Stdin::Bytes(_) | Stdin::Stream(_) => _ = command.stdin(Stdio::piped()),
         }
         group::contain();
-        #[cfg(all(unix, any(test, feature = "testing")))]
+        #[cfg(all(unix, test))]
         testing::end_groups_at_exit();
         let (mut groups, mut all) = (lock(&self.shared.groups), lock(&GROUPS));
         if self.shared.cancelled() {
@@ -375,21 +378,32 @@ impl<T> Job<T> {
             });
         }
         let (exited, status) = mpsc::channel();
-        let (stdout, id) = (child.stdout.take(), child.id());
+        let stdout = child.stdout.take();
+        #[cfg(unix)]
+        let id = child.id();
         thread::spawn(move || {
             let _ = exited.send(child.wait());
             if !group.alive() {
                 lock(&GROUPS).retain(|g| *g != group);
             }
         });
-        Ok(Process { program, id, stdout, tail, eof, status })
+        Ok(Process {
+            program,
+            #[cfg(unix)]
+            id,
+            stdout,
+            tail,
+            eof,
+            status,
+        })
     }
 }
 
 pub enum Stdin {
     Closed,
     /// The stdin that the command was given, such as a terminal.
-    Kept,
+    #[cfg(unix)]
+    FromCommand,
     /// These bytes, written by a thread, then closed.
     Bytes(Vec<u8>),
     /// The bytes that the frame sends with `try_send`, written by a thread until the sender is dropped.
@@ -398,6 +412,7 @@ pub enum Stdin {
 
 pub struct Process {
     program: String,
+    #[cfg(unix)]
     id: u32,
     stdout: Option<ChildStdout>,
     tail: Arc<Mutex<VecDeque<u8>>>,
@@ -410,11 +425,13 @@ impl Process {
     /// Reads the process id.
     ///
     /// The process leads a group with the same id.
+    #[cfg(unix)]
     pub fn id(&self) -> u32 {
         self.id
     }
 
     /// Waits for the process to exit and returns how it exited.
+    #[cfg(unix)]
     pub fn status(self) -> Result<ExitStatus, String> {
         self.status.recv().map_err(|e| e.to_string())?.map_err(|e| e.to_string())
     }
@@ -523,6 +540,7 @@ impl Default for Limits {
 }
 
 /// Makes `limits` the limits of the work that `ctx` wakes.
+#[cfg(test)]
 pub fn set_limits(ctx: &egui::Context, limits: Limits) {
     ctx.data_mut(|data| data.insert_temp(egui::Id::unique("work::Limits"), limits));
 }
@@ -657,7 +675,7 @@ mod tests {
             std::mem::forget(work);
             return;
         }
-        let name = "tests::a_test_process_that_exits_ends_the_groups_it_left";
+        let name = "system::work::tests::a_test_process_that_exits_ends_the_groups_it_left";
         let out = Command::new(std::env::current_exe().unwrap())
             .args(["--exact", name, "--nocapture"])
             .env(CHILD, "1")
@@ -894,7 +912,7 @@ mod tests {
     #[test]
     #[cfg(unix)]
     fn end_all_ends_every_group_within_its_grace() {
-        if !crate::testing::isolated("tests::end_all_ends_every_group_within_its_grace") {
+        if !testing::isolated("system::work::tests::end_all_ends_every_group_within_its_grace") {
             return;
         }
         let mut gentle = sh(None, Stdin::Closed, "echo $$; sleep 100");
@@ -910,7 +928,7 @@ mod tests {
     #[test]
     #[cfg(unix)]
     fn end_all_ends_a_group_that_is_still_starting() {
-        if !crate::testing::isolated("tests::end_all_ends_a_group_that_is_still_starting") {
+        if !testing::isolated("system::work::tests::end_all_ends_a_group_that_is_still_starting") {
             return;
         }
         let (mut forked, signal) = std::io::pipe().unwrap();
@@ -981,7 +999,7 @@ mod tests {
     #[test]
     #[cfg(windows)]
     fn end_all_ends_every_child_and_its_descendants() {
-        if !crate::testing::isolated("tests::end_all_ends_every_child_and_its_descendants") {
+        if !testing::isolated("system::work::tests::end_all_ends_every_child_and_its_descendants") {
             return;
         }
         let (_first, first) =

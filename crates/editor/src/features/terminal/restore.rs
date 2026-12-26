@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 use super::clean;
 use super::screen::{Point, Screen};
 use crate::system::state::ClosedTerminal;
+use crate::system::work;
 use crate::window::WindowId;
 
 /// The screens of output that a terminal keeps.

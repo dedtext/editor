@@ -6,11 +6,11 @@ use std::sync::Arc;
 
 use egui::Ui;
 use ui::input::{Choice, Mark, Mode, Tally};
-use work::Work;
 
 use crate::features::files::tree::Destinations;
 use crate::filetype::programs::ProgramSearch;
 use crate::system::Limits;
+use crate::system::work::{self, Work};
 use crate::views::goto::{self, going};
 use crate::window::{Command, Effect, Window};
 use crate::workspace::FilePath;

@@ -13,9 +13,9 @@ use wry::RequestAsyncResponder;
 use wry::http::{Request, Response, StatusCode, header};
 
 use super::{SCHEME, Site};
+use crate::system::work::{Work, lock};
 use crate::workspace::FilePath;
 use crate::workspace::paths;
-use work::{Work, lock};
 
 /// The folder of the origin under which the editor's own files are served.
 const ASSETS: &str = "/.ded/";

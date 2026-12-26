@@ -1,15 +1,15 @@
 //! JSON and JSONC
 
-use crate::{Carried, Lexer, Token};
+use crate::{Lexer, Mode, Token};
 
 /// The block comment that a line of JSON leaves open.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub struct State;
 
 impl Lexer<'_> {
-    pub(crate) fn json(&mut self, carried: Carried) -> Carried {
-        if carried == Carried::Json(State) && !self.closes(0, b"*/", Token::Comment) {
-            return carried;
+    pub(crate) fn json(&mut self, mode: Mode) -> Mode {
+        if mode == Mode::Json(State) && !self.closes(0, b"*/", Token::Comment) {
+            return mode;
         }
         let text = self.text;
         while let Some(&b) = text.get(self.at) {
@@ -48,7 +48,7 @@ impl Lexer<'_> {
                 b'/' if self.peek(1) == Some(b'*') => {
                     self.at += 2;
                     if !self.closes(from, b"*/", Token::Comment) {
-                        return Carried::Json(State);
+                        return Mode::Json(State);
                     }
                 }
                 // Every other byte is punctuation, space or a byte of a char that is not ASCII, none of which is
@@ -56,7 +56,7 @@ impl Lexer<'_> {
                 _ => self.at += 1,
             }
         }
-        Carried::Code
+        Mode::Code
     }
 
     /// Reads a string's text and its closing quote.

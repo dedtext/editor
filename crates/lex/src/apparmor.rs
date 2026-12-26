@@ -1,5 +1,5 @@
 use crate::look::Next;
-use crate::{Carried, Lexer, Token, name_byte, quantity};
+use crate::{Lexer, Mode, Token, name_byte, quantity};
 
 /// The rule that a line of AppArmor leaves open without its `,`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -37,9 +37,9 @@ enum After {
 }
 
 impl<'t> Lexer<'t> {
-    pub(crate) fn apparmor(&mut self, carried: Carried) -> Carried {
-        let (mut rule, mut parens) = match carried {
-            Carried::AppArmor(State { rule, parens }) => (Some(rule), parens),
+    pub(crate) fn apparmor(&mut self, mode: Mode) -> Mode {
+        let (mut rule, mut parens) = match mode {
+            Mode::AppArmor(State { rule, parens }) => (Some(rule), parens),
             _ => (None, false),
         };
         let mut after = After::Nothing;
@@ -151,8 +151,8 @@ impl<'t> Lexer<'t> {
             }
         }
         match rule {
-            Some(rule @ (Rule::File | Rule::Other)) => Carried::AppArmor(State { rule, parens }),
-            _ => Carried::Code,
+            Some(rule @ (Rule::File | Rule::Other)) => Mode::AppArmor(State { rule, parens }),
+            _ => Mode::Code,
         }
     }
 

@@ -1,5 +1,5 @@
 use crate::clike::{Byte, CLike, Pending, Syntax};
-use crate::{After, Carried, Fraction, Lexer, Token, name_start};
+use crate::{After, Fraction, Lexer, Mode, Token, name_start};
 
 #[derive(Default)]
 pub(crate) struct Dafny {
@@ -47,7 +47,7 @@ impl CLike<'_> for Dafny {
         Byte::Read
     }
 
-    fn name(&mut self, lexer: &mut Lexer<'_>, from: usize) -> Option<Carried> {
+    fn name(&mut self, lexer: &mut Lexer<'_>, from: usize) -> Option<Mode> {
         let was = self.pending.at(lexer, from);
         lexer.dafny_name(was == After::Module);
         let word = lexer.text.get(from..lexer.at).unwrap_or_default();
@@ -77,14 +77,14 @@ impl CLike<'_> for Dafny {
     }
 
     /// A verbatim string, whose quote is `@`, doubles its quotes and may span lines, while a plain one ends with its line.
-    fn string(&mut self, lexer: &mut Lexer<'_>, from: usize, quote: u8) -> Option<Carried> {
+    fn string(&mut self, lexer: &mut Lexer<'_>, from: usize, quote: u8) -> Option<Mode> {
         if quote != b'@' {
             lexer.line_string(from, quote);
             return None;
         }
         let closed = lexer.doubled(b'"', false);
         lexer.push(from, Token::String);
-        (!closed).then_some(Carried::Quoted { quote })
+        (!closed).then_some(Mode::Quoted { quote })
     }
 }
 

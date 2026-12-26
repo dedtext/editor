@@ -1,4 +1,4 @@
-use crate::{Carried, Lexer, Token};
+use crate::{Lexer, Mode, Token};
 
 /// The steps of a script.
 const STEPS: &[&str] = &[
@@ -15,13 +15,13 @@ impl<'t> Lexer<'t> {
     /// Colors a line of a script that the editor plays.
     ///
     /// A line whose first word is not a step is left plain, as the editor stops at it.
-    pub(crate) fn play(&mut self) -> Carried {
-        let Some(end) = self.trim_comment() else { return Carried::Code };
+    pub(crate) fn play(&mut self) -> Mode {
+        let Some(end) = self.trim_comment() else { return Mode::Code };
         let from = self.at;
         let step = self.word_to(end);
         if !STEPS.iter().any(|known| known.as_bytes() == step) {
             self.at = end;
-            return Carried::Code;
+            return Mode::Code;
         }
         self.push(from, Token::Keyword);
         self.skip_blanks();
@@ -37,7 +37,7 @@ impl<'t> Lexer<'t> {
             }
             _ => self.play_arguments(end),
         }
-        Carried::Code
+        Mode::Code
     }
 
     /// Colors the arguments up to `end`, which are numbers, durations, quoted texts and options.
@@ -97,7 +97,7 @@ mod tests {
     use crate::tests::cases;
 
     cases! {
-        #![lang(Play)]
+        #![lang(DedPlay)]
 
         fn a_step_is_a_keyword_and_its_numbers_and_durations_are_numbers() {
             "size 1100 760" => [Keyword("size"), Number("1100"), Number("760")],

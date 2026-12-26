@@ -7,6 +7,7 @@ use egui::Ui;
 
 use crate::focus::ViewId;
 use crate::system::state::WebTab;
+use crate::system::work;
 use crate::views::web::{Page, Site};
 use crate::window::{Extension, Tab, TabContent, Window, WindowId};
 use crate::workspace::FilePath;

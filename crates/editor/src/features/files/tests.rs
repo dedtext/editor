@@ -11,6 +11,7 @@ use crate::document::workspace::Change;
 use crate::features::files::explorer::{Op, local};
 use crate::features::files::tree::{LIST_SIZE, WATCHED_FILES};
 use crate::filetype::Kind;
+use crate::system::work;
 use crate::testing::{
     app, bare, click_on, clicked_with, code_text, colors, doc_text, draw_until, entered, folder,
     frames, ground, keyed, logged, notice, opened, opened_in, picked, retype, sent, served, soon,

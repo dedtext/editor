@@ -344,7 +344,7 @@ fn a_row_of_a_list_keeps_the_arrow_where_a_button_shows_the_key_cursor() {
         screen.output(moved, &mut draw).cursor_icon
     };
     assert_eq!(cursor(shot.find("row").rect.center()), egui::CursorIcon::Default);
-    assert_eq!(cursor(shot.find("Press").rect.center()), crate::key_cursor());
+    assert_eq!(cursor(shot.find("Press").rect.center()), crate::theme::key_cursor());
 }
 
 #[test]

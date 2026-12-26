@@ -100,7 +100,7 @@ pub(crate) fn placed<'a>(ui: &Ui, popup: Popup<'a>, button: &Response) -> Popup<
 ///
 /// The menu's frame lies on the hairline at the inner edge of the key's bar, such as the status line or the tab band.
 /// Elsewhere it stands a quarter gap from the key.
-pub fn menu_anchor(ui: &Ui, key: Rect) -> Rect {
+pub(crate) fn menu_anchor(ui: &Ui, key: Rect) -> Rect {
     let hairline = ui.visuals().widgets.noninteractive.bg_stroke.width;
     let edge = ui.stack().iter().find_map(|frame| match frame.kind()? {
         UiKind::BottomPanel => Some(key.with_min_y(frame.max_rect.top() + hairline)),

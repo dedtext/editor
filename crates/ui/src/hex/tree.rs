@@ -91,6 +91,7 @@ impl Tree {
 
 /// The paths of the fields that a [`tree`] asks for.
 #[derive(Clone, Debug, Default)]
+#[non_exhaustive]
 pub struct Answer {
     /// The field that a click or a key picked.
     pub picked: Option<Vec<usize>>,

@@ -1,5 +1,5 @@
 use crate::clike::{Byte, CLike, Syntax};
-use crate::{Carried, Lexer, Token};
+use crate::{Lexer, Mode, Token};
 
 pub(crate) struct Go;
 
@@ -28,15 +28,15 @@ impl CLike<'_> for Go {
     }
 
     /// A raw string in backquotes may span lines, while a string or rune left open ends with its line.
-    fn string(&mut self, lexer: &mut Lexer<'_>, from: usize, quote: u8) -> Option<Carried> {
+    fn string(&mut self, lexer: &mut Lexer<'_>, from: usize, quote: u8) -> Option<Mode> {
         if quote != b'`' {
             lexer.line_string(from, quote);
             return None;
         }
-        (!lexer.closes(from, b"`", Token::String)).then_some(Carried::Quoted { quote })
+        (!lexer.closes(from, b"`", Token::String)).then_some(Mode::Quoted { quote })
     }
 
-    fn name(&mut self, lexer: &mut Lexer<'_>, from: usize) -> Option<Carried> {
+    fn name(&mut self, lexer: &mut Lexer<'_>, from: usize) -> Option<Mode> {
         let token = match lexer.word_bytes() {
             word if let Some(token) = token(word) => token,
             _ if lexer.peek(0) == Some(b'(') => Token::Function,

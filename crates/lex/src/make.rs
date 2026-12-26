@@ -1,6 +1,6 @@
 //! Makefiles in the syntax of GNU make.
 
-use crate::{Carried, Lexer, Token};
+use crate::{Lexer, Mode, Token};
 
 /// The state that a line of a Makefile carries into the next.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -25,38 +25,38 @@ fn name_byte(b: u8) -> bool {
 }
 
 impl Lexer<'_> {
-    pub(crate) fn make(&mut self, carried: Carried) -> Carried {
+    pub(crate) fn make(&mut self, mode: Mode) -> Mode {
         let text = self.text;
         let continues = text.ends_with(b"\\");
-        match carried {
-            Carried::Make(State::Define) => {
+        match mode {
+            Mode::Make(State::Define) => {
                 self.skip_blanks();
                 if !self.at(b"endef") {
                     self.at = text.len();
-                    return carried;
+                    return mode;
                 }
                 self.run_to(self.at + 5, Token::Keyword);
-                return Carried::Code;
+                return Mode::Code;
             }
-            Carried::Make(State::Continued { recipe }) => {
+            Mode::Make(State::Continued { recipe }) => {
                 self.make_text(false, !recipe);
-                return if continues { carried } else { Carried::Code };
+                return if continues { mode } else { Mode::Code };
             }
             _ => {}
         }
         if text.first() == Some(&b'\t') {
             self.make_text(false, false);
             return if continues {
-                Carried::Make(State::Continued { recipe: true })
+                Mode::Make(State::Continued { recipe: true })
             } else {
-                Carried::Code
+                Mode::Code
             };
         }
         let state = self.make_statement();
         match state {
-            Some(state) => Carried::Make(state),
-            None if continues => Carried::Make(State::Continued { recipe: false }),
-            None => Carried::Code,
+            Some(state) => Mode::Make(state),
+            None if continues => Mode::Make(State::Continued { recipe: false }),
+            None => Mode::Code,
         }
     }
 

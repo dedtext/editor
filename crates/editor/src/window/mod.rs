@@ -63,6 +63,7 @@ use crate::filetype::{Kind, Leads};
 use crate::focus::{self, Focused, PendingFocus, PendingReveal, Selection, UndoTarget, ViewId};
 use crate::media::math::{find_equations, image, unavailable};
 use crate::system::clipboard::{Clipping, Outcome, copied, not_pasted};
+use crate::system::work::{self, Work};
 use crate::system::{Revision, Seen};
 use crate::views::file::{EditState, downcast, read};
 use crate::views::hex::fields::Linked;
@@ -72,7 +73,6 @@ use crate::views::{
 use crate::workspace::FilePath;
 use crate::workspace::{files, folders, paths};
 use crate::{system::clipboard, views::font};
-use work::Work;
 
 /// The path, version, marks version and hover that a view's regions and names were built from, and those built.
 pub(crate) type LookCache =
@@ -3635,7 +3635,7 @@ impl Root {
         // Asked every frame, because a window in full screen has square corners.
         ui::set_window_radius(
             ui.ctx(),
-            crate::system::desktop::corner_radius(ui.ctx()).unwrap_or_default(),
+            (self.window.shared.platform.corner_radius)(ui.ctx()).unwrap_or_default(),
         );
         self.draw(ui);
         if crate::views::web::any_visible(ui.ctx()) {

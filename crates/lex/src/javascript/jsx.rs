@@ -1,7 +1,7 @@
 //! JSX is the markup that JavaScript and TSX write among their code.
 
 use super::{State, quoted, word_byte};
-use crate::{Carried, FIELDS, Lexer, Token};
+use crate::{FIELDS, Lexer, Mode, Token};
 
 /// The most frames that a line carries.
 const FRAMES: usize = 8;
@@ -263,11 +263,11 @@ impl Lexer<'_> {
     /// It returns the frames left open where the line ends first. The code starts as a value where `value` is true.
     fn jsx_braces(&mut self, value: bool, braces: u32) -> Option<Frames> {
         match self.javascript_code(value, true, braces) {
-            (Carried::Code, None) => {
+            (Mode::Code, None) => {
                 self.at += 1;
                 None
             }
-            (Carried::JavaScript(State::Jsx(frames)), open) => {
+            (Mode::JavaScript(State::Jsx(frames)), open) => {
                 Some(frames.inside(frame(BRACES, open.unwrap_or(0))))
             }
             (_, open) => Some(Frames::one(frame(BRACES, open.unwrap_or(0)))),

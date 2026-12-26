@@ -376,7 +376,7 @@ pub struct LanguageFile {
     pub folders: BTreeMap<PathBuf, Language>,
 }
 
-/// A lexer defined as data, which [`lex::Scheme`] runs.
+/// A lexer defined as data, which [`lex::custom::Scheme`] runs.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct LexerFile {

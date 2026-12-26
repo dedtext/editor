@@ -108,6 +108,8 @@ pub(crate) struct Platform {
     pub(crate) clipboard: Clipboard,
     /// Shows the files at the full paths in Finder.
     pub(crate) reveal: Box<Reveal>,
+    /// Measures the radius of the window's corners in points, or none where they are square.
+    pub(crate) corner_radius: fn(&egui::Context) -> Option<f32>,
     /// Whether a terminal can start here.
     pub(crate) terminals: bool,
     /// Whether the shells go on running through a restart.
@@ -124,6 +126,7 @@ impl Default for Platform {
             trash: crate::system::trash::FINDER.map(String::from).to_vec(),
             clipboard: crate::system::Clipboard::default(),
             reveal: Box::new(crate::system::desktop::reveal),
+            corner_radius: crate::system::desktop::corner_radius,
             terminals: crate::system::pty::available(),
             shells_outlive_restart: crate::system::pty::OUTLIVES_RESTART,
         }

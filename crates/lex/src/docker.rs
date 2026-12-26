@@ -3,7 +3,7 @@
 //! The command of a `RUN`, `CMD` or `ENTRYPOINT` in its shell form is lexed as a shell script, whose state the next line
 //! carries while a backslash continues it.
 
-use crate::{Carried, Lexer, Token, shell};
+use crate::{Lexer, Mode, Token, shell};
 
 /// The state that a line of a Dockerfile carries into the next, apart from a shell command's.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -53,36 +53,34 @@ fn constant(word: &[u8]) -> bool {
 }
 
 impl Lexer<'_> {
-    pub(crate) fn dockerfile(&mut self, carried: Carried) -> Carried {
+    pub(crate) fn dockerfile(&mut self, mode: Mode) -> Mode {
         let text = self.text;
         let blank_or_comment = matches!(text.trim_ascii_start().first(), None | Some(b'#'));
-        match carried {
+        match mode {
             // Docker drops a comment or a blank line between the continued lines of an instruction.
-            Carried::Shell(shell::State::Continued) | Carried::Dockerfile(_)
-                if blank_or_comment =>
-            {
+            Mode::Shell(shell::State::Continued) | Mode::Dockerfile(_) if blank_or_comment => {
                 self.trim_comment();
-                return carried;
+                return mode;
             }
-            Carried::Shell(_) => return self.shell(carried),
-            Carried::Dockerfile(State::Continued(instruction)) => {
+            Mode::Shell(_) => return self.shell(mode),
+            Mode::Dockerfile(State::Continued(instruction)) => {
                 if self.docker_defers(instruction) {
                     return self.docker_flags_and_arguments(instruction);
                 }
                 return self.docker_arguments(instruction);
             }
-            Carried::Dockerfile(State::Flags(instruction)) => {
+            Mode::Dockerfile(State::Flags(instruction)) => {
                 self.skip_blanks();
                 return self.docker_flags_and_arguments(instruction);
             }
             _ => {}
         }
         if self.trim_comment().is_none() {
-            return Carried::Code;
+            return Mode::Code;
         }
         match self.docker_instruction() {
             Some(instruction) => self.docker_flags_and_arguments(instruction),
-            None => Carried::Code,
+            None => Mode::Code,
         }
     }
 
@@ -98,17 +96,17 @@ impl Lexer<'_> {
     }
 
     /// Colors the flags of `instruction` at the cursor and then its arguments, and returns the state for the next line.
-    fn docker_flags_and_arguments(&mut self, mut instruction: Instruction) -> Carried {
+    fn docker_flags_and_arguments(&mut self, mut instruction: Instruction) -> Mode {
         loop {
             self.docker_flags();
             if self.peek(0) == Some(b'\\') && self.at + 1 == self.text.trim_ascii_end().len() {
                 self.at = self.text.len();
-                return Carried::Dockerfile(State::Flags(instruction));
+                return Mode::Dockerfile(State::Flags(instruction));
             }
             if !self.docker_defers(instruction) {
                 return self.docker_arguments(instruction);
             }
-            let Some(deferred) = self.docker_instruction() else { return Carried::Code };
+            let Some(deferred) = self.docker_instruction() else { return Mode::Code };
             instruction = deferred;
         }
     }
@@ -144,10 +142,10 @@ impl Lexer<'_> {
     }
 
     /// Colors the arguments of `instruction` from the cursor, and returns the state for the next line.
-    fn docker_arguments(&mut self, instruction: Instruction) -> Carried {
-        let continued = Carried::Dockerfile(State::Continued(instruction));
+    fn docker_arguments(&mut self, instruction: Instruction) -> Mode {
+        let continued = Mode::Dockerfile(State::Continued(instruction));
         if instruction == Instruction::Command && self.peek(0) != Some(b'[') {
-            return self.shell(Carried::Code);
+            return self.shell(Mode::Code);
         }
         // Whether the next word is a pair's name, which a blank or an `=` ends.
         let mut name = instruction == Instruction::Pairs;
@@ -205,7 +203,7 @@ impl Lexer<'_> {
                 name = true;
             }
         }
-        Carried::Code
+        Mode::Code
     }
 
     /// Colors the name of a variable at the cursor, such as `$NAME` or `${NAME:-default}`.
@@ -236,12 +234,12 @@ impl Lexer<'_> {
 #[cfg(test)]
 mod tests {
     use crate::tests::cases;
-    use crate::{Carried, Lang, line};
+    use crate::{Lang, Mode, lex_line};
 
     #[test]
     fn instructions_deferred_many_times_are_each_a_keyword() {
         let text = "ONBUILD ".repeat(50_000);
-        assert_eq!(line(Lang::Dockerfile, Carried::Code, &text).0.len(), 50_000);
+        assert_eq!(lex_line(Lang::Dockerfile, Mode::Code, &text).0.len(), 50_000);
     }
 
     cases! {

@@ -1,4 +1,4 @@
-use crate::{Carried, Lexer, Token};
+use crate::{Lexer, Mode, Token};
 
 /// The part of a commit message that a line after the subject is in.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
@@ -26,46 +26,46 @@ const COMMITS: &[&str] = &[
 
 impl<'t> Lexer<'t> {
     /// Colors a line of a commit message.
-    pub(crate) fn commit(&mut self, carried: Carried) -> Carried {
+    pub(crate) fn commit(&mut self, mode: Mode) -> Mode {
         let text = self.text;
-        if carried == Carried::Commit(State::Cut) {
+        if mode == Mode::Commit(State::Cut) {
             self.color_rest(0, Token::Comment);
-            return carried;
+            return mode;
         }
         if text.starts_with(SCISSORS.as_bytes()) {
             self.color_rest(0, Token::Comment);
-            return Carried::Commit(State::Cut);
+            return Mode::Commit(State::Cut);
         }
         if text.first() == Some(&b'#') {
             self.color_rest(0, Token::Comment);
-            return carried;
+            return mode;
         }
-        if carried == Carried::Code {
+        if mode == Mode::Code {
             if text.iter().all(u8::is_ascii_whitespace) {
-                return Carried::Code;
+                return Mode::Code;
             }
             self.color_rest(0, Token::Keyword);
-            return Carried::Commit(State::Body);
+            return Mode::Commit(State::Body);
         }
         if let Some(key) = trailer_key(text) {
             self.run_to(key, Token::Key);
         }
-        carried
+        mode
     }
 
     /// Colors a line of a rebase's todo list.
-    pub(crate) fn rebase(&mut self) -> Carried {
+    pub(crate) fn rebase(&mut self) -> Mode {
         let text = self.text;
-        let Some(end) = self.trim_comment() else { return Carried::Code };
+        let Some(end) = self.trim_comment() else { return Mode::Code };
         let from = self.at;
         let command = self.word_to(end);
         if !COMMANDS.iter().any(|known| known.as_bytes() == command) {
             self.at = end;
-            return Carried::Code;
+            return Mode::Code;
         }
         self.push(from, Token::Keyword);
         if !COMMITS.iter().any(|known| known.as_bytes() == command) {
-            return Carried::Code;
+            return Mode::Code;
         }
         self.skip_blanks();
         // `fixup -C` and `merge -C` take the commit whose message they keep after the flag.
@@ -81,15 +81,15 @@ impl<'t> Lexer<'t> {
             self.push(from, Token::Number);
         }
         self.at = end;
-        Carried::Code
+        Mode::Code
     }
 
     /// Colors a line of a `.gitattributes` file.
     ///
     /// An attribute is set by its name, unset by `-`, left unspecified by `!` and given a value by `=`.
-    pub(crate) fn attributes(&mut self) -> Carried {
+    pub(crate) fn attributes(&mut self) -> Mode {
         let text = self.text;
-        let Some(end) = self.trim_comment() else { return Carried::Code };
+        let Some(end) = self.trim_comment() else { return Mode::Code };
         if text[self.at..end].starts_with(b"[attr]") {
             let from = self.at;
             self.at += b"[attr]".len();
@@ -128,7 +128,7 @@ impl<'t> Lexer<'t> {
                 self.push(value, Token::String);
             }
         }
-        Carried::Code
+        Mode::Code
     }
 }
 

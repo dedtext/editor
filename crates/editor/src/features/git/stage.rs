@@ -8,13 +8,12 @@ use std::io::Read as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use work::{Job, Stdin, Work};
-
 use super::changed::{Changed, Tracking};
 use super::compare::{Chunk, Comparison};
 use super::read::{self, Body, Version};
 use super::{Git, git, run};
 use crate::filetype::Kind;
+use crate::system::work::{self, Job, Stdin, Work};
 use crate::window::Window;
 
 /// A change to the index of the repository at `top`.

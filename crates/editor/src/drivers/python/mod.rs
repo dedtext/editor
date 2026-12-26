@@ -8,7 +8,7 @@ pub(crate) mod ty;
 
 use std::path::Path;
 
-use lex::{Carried, Fences, Lang};
+use lex::{Fences, Lang, LineState};
 use ui::Outcome as Face;
 
 use crate::features::runner::{
@@ -68,10 +68,10 @@ fn test_class(line: &str) -> Option<&str> {
 pub(crate) fn runnables(&Scan { lines, .. }: &Scan) -> Vec<Runnable> {
     // The lines that begin in a string or in brackets, whose indent says nothing about the block that they are in.
     let mut inside = Vec::with_capacity(lines.len());
-    let (mut carried, mut tokens) = (Carried::Code, Vec::new());
+    let (mut state, mut tokens) = (LineState::default(), Vec::new());
     for line in lines {
-        inside.push(carried != Carried::Code);
-        carried = lex::line_into(Lang::Python, Fences::default(), carried, line, &mut tokens);
+        inside.push(!state.is_code());
+        state = lex::line_into(Lang::Python, Fences::default(), state, line, &mut tokens);
     }
     let statements: Vec<&str> =
         lines.iter().zip(&inside).map(|(line, inside)| if *inside { "" } else { line }).collect();

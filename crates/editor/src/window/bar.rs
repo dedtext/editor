@@ -9,6 +9,7 @@
 use egui::{Event, Key, KeyboardShortcut, Modifiers, ViewportCommand};
 
 use super::{Command, On, Root, primary};
+use crate::system::work;
 
 /// The titles of the bar's menus.
 pub(crate) const MENUS: [&str; 4] = ["File", "Edit", "View", "Window"];

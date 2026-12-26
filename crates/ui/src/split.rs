@@ -14,7 +14,7 @@ use egui::{Id, Rect, ScrollArea, Sense, Ui, UiBuilder};
 use crate::theme;
 
 /// The fewest rows that a drag leaves in a body.
-pub const MIN_ROWS: f32 = 3.0;
+pub(crate) const MIN_ROWS: f32 = 3.0;
 
 /// A section of [`sections`].
 #[derive(Clone, Copy, Debug)]

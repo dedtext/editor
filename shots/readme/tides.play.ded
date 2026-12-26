@@ -1,0 +1,36 @@
+size 960 630
+window windowed
+wait settled
+open Cargo.toml
+open src/tide.rs
+wait 8s
+# Fold src, drop the tree's selection and put the caret on the blank line 4.
+at 100 223
+wait settled
+key escape
+at 600 91
+wait 1s
+shot main "One folder and a Rust file"
+# The same folder in green, for the window in the middle.
+size 900 580
+key cmd+shift+p
+type "Change Workspace Color"
+key enter
+wait settled
+type "green"
+key enter
+wait settled
+open README.md
+open src/tide.rs
+key cmd+t
+wait 2s
+type "cargo test\n"
+wait 5s
+open src/tide.rs
+wait settled
+at 100 267
+wait settled
+key escape
+at 700 91
+wait 1s
+shot green "A second workspace"

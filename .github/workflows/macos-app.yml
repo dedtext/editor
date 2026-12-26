@@ -1,0 +1,41 @@
+name: macos-app
+
+on:
+  push:
+    branches: [main]
+    paths: &paths
+      - .github/workflows/macos-app.yml
+      - scripts/macos
+      - crates/editor/icon/**
+      - crates/editor/Cargo.toml
+      - Cargo.toml
+      - Cargo.lock
+  pull_request:
+    paths: *paths
+  workflow_dispatch:
+
+concurrency:
+  group: macos-app-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  # Fat LTO is slow and does not affect the packaging.
+  CARGO_PROFILE_DIST_LTO: "off"
+  CARGO_PROFILE_DIST_CODEGEN_UNITS: 16
+
+jobs:
+  bundle:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: make dist
+      - run: codesign --verify --deep --strict target/dist/Ded.app
+      - name: Check that actool built the icon catalog
+        run: test -s target/dist/Ded.app/Contents/Resources/Assets.car

@@ -1,5 +1,5 @@
 use crate::clike::{Byte, CLike, Syntax};
-use crate::{Carried, Fraction, Lexer, Token};
+use crate::{Fraction, Lexer, Mode, Token};
 
 /// Whether `b` is a byte of a Prolog symbol atom.
 ///
@@ -58,7 +58,7 @@ impl CLike<'_> for Prolog {
         Byte::Read
     }
 
-    fn name(&mut self, lexer: &mut Lexer<'_>, from: usize) -> Option<Carried> {
+    fn name(&mut self, lexer: &mut Lexer<'_>, from: usize) -> Option<Mode> {
         let word = lexer.word();
         // A variable, which starts with a capital or `_`, is read whole so that its digits are not a number.
         if !word.starts_with(|c: char| c.is_ascii_lowercase()) {
@@ -86,10 +86,10 @@ impl CLike<'_> for Prolog {
     }
 
     /// Reads a string closed by `quote`.
-    fn string(&mut self, lexer: &mut Lexer<'_>, from: usize, quote: u8) -> Option<Carried> {
+    fn string(&mut self, lexer: &mut Lexer<'_>, from: usize, quote: u8) -> Option<Mode> {
         let closed = lexer.doubled(quote, true);
         lexer.push(from, Token::String);
-        (!closed).then_some(Carried::Quoted { quote })
+        (!closed).then_some(Mode::Quoted { quote })
     }
 }
 

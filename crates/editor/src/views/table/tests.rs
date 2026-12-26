@@ -163,7 +163,7 @@ fn a_csv_table_reads_each_row_near_the_view_as_lex_reads_the_whole_text() {
             _ => csv.push_str(&format!("{n},plain {n}\r\n")),
         }
     }
-    let expected = lex::csv_rows(&csv);
+    let expected = lex::csv::rows(&csv);
     let text = ropey::Rope::from(csv.as_str());
     // Parts of 64 bytes, so that rows end in many of them and some are longer than one.
     let found = crate::views::table::scan(&text, 64, Default::default(), None);

@@ -1,7 +1,7 @@
 //! Objective-C and Objective-C++.
 
 use crate::c::C;
-use crate::{Carried, Lexer, Token, name_byte};
+use crate::{Lexer, Mode, Token, name_byte};
 
 /// The facts about Objective-C that the line being lexed tells the C lexer.
 #[derive(Debug, Clone, Copy)]
@@ -11,16 +11,16 @@ pub(crate) struct Objc {
 }
 
 impl Lexer<'_> {
-    pub(crate) fn objc(&mut self, carried: Carried) -> Carried {
+    pub(crate) fn objc(&mut self, mode: Mode) -> Mode {
         let rest = self.text.trim_ascii_start();
-        let method = carried == Carried::Code
+        let method = mode == Mode::Code
             && matches!(rest.first(), Some(b'-' | b'+'))
             && rest.get(1..).unwrap_or_default().trim_ascii_start().first() == Some(&b'(');
-        self.scan(C { objc: Some(Objc { method }) }, carried)
+        self.scan(C { objc: Some(Objc { method }) }, mode)
     }
 
     /// An `@` at `from`.
-    pub(crate) fn objc_at(&mut self, from: usize) -> Option<Carried> {
+    pub(crate) fn objc_at(&mut self, from: usize) -> Option<Mode> {
         self.at += 1;
         match self.peek(0) {
             Some(b'"') => {

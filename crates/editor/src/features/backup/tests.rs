@@ -3,6 +3,7 @@ use serde_json::{Value, json};
 use ui::testing::Screen;
 
 use crate::filetype::Kind;
+use crate::system::work;
 use crate::testing::{
     app, backed_up, backups, bare, draw_until, folder, frames, keyed, opened, retype, stash, until,
     untitled, window,

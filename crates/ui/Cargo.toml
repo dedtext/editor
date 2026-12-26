@@ -1,10 +1,12 @@
 [package]
-name = "editor-ui"
-version.workspace = true
+name = "ded-ui"
+version = "0.1.0"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
+repository.workspace = true
 description = "Reusable egui atoms, controls and code editor components."
+exclude = ["AGENTS.md", "fonts/upstream", "fonts/subset.py"]
 
 [lints.clippy]
 unwrap_used = "deny"
@@ -15,12 +17,11 @@ todo = "deny"
 unimplemented = "deny"
 
 [lib]
-name = "ui"
 doctest = false
 
 [dependencies]
-editor-dissect = { workspace = true }
-editor-lex = { workspace = true }
+dissect = { workspace = true }
+lex = { workspace = true }
 egui = { workspace = true }
 regex = { workspace = true }
 pulldown-cmark = { workspace = true }
@@ -32,4 +33,4 @@ serde_json = { workspace = true }
 testing = []
 
 [dev-dependencies]
-editor-dissect = { workspace = true, features = ["testing"] }
+dissect = { workspace = true, features = ["testing"] }

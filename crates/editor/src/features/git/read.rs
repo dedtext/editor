@@ -9,11 +9,10 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::SystemTime;
 
-use work::{Job, Stdin};
-
 use super::compare::{Comparison, Source};
 use super::parse::{self, Entry, Status};
 use super::{conflicts, git, run};
+use crate::system::work::{Job, Stdin};
 use crate::workspace::FilePath;
 
 /// The state of a repository that git gives.

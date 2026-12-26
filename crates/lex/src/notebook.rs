@@ -45,7 +45,7 @@ fn starts_metadata(word: &[u8]) -> bool {
 }
 
 /// Reads the title and kind of the cell that the marker `line` starts.
-pub fn heading(line: &str) -> Option<(String, CellKind)> {
+pub(crate) fn heading(line: &str) -> Option<(String, CellKind)> {
     let (mut title, mut kind) = (String::new(), CellKind::Code);
     for word in marker(line)?.0 {
         match CellKind::from_word(word) {
@@ -56,14 +56,8 @@ pub fn heading(line: &str) -> Option<(String, CellKind)> {
     Some((title, kind))
 }
 
-/// Names a cell titled `title` without the banner around the title.
-pub fn name(title: &str) -> &str {
-    let rest = title[run(title.bytes())..].trim_start();
-    rest[..rest.len() - run(rest.bytes().rev())].trim_end()
-}
-
 /// Whether `line` is a banner, `#` and then a run of only one sigil.
-pub fn banner(line: &str) -> bool {
+fn banner(line: &str) -> bool {
     let rest = line.strip_prefix('#').map_or("", str::trim);
     !rest.is_empty() && run(rest.bytes()) == rest.len()
 }
@@ -80,7 +74,7 @@ fn run(mut bytes: impl Iterator<Item = u8>) -> usize {
 /// A banner below counts only under a marker with a title. A banner above counts only from byte `from`, where the head
 /// of the marker before it ends. A line ends at `\n`, `\r\n` or a lone `\r`, as in Python. The head ends after the end
 /// of its last line, or at the end of `text`.
-pub fn head(text: &str, from: usize, at: usize) -> Range<usize> {
+fn head(text: &str, from: usize, at: usize) -> Range<usize> {
     let crlf = |lo: usize| (text.as_bytes().get(lo..lo + 2) == Some(b"\r\n")) as usize;
     let end =
         |lo: usize| text[lo..].find(['\n', '\r']).map_or(text.len(), |n| lo + n + 1 + crlf(lo + n));
@@ -96,6 +90,31 @@ pub fn head(text: &str, from: usize, at: usize) -> Range<usize> {
         head.end = end(head.end);
     }
     head
+}
+
+/// Splits the Python notebook `text` into cells.
+///
+/// A head is a marker line with its banners, which `head` finds. Whether a line is a marker depends on that
+/// line alone, so an edit within a cell never moves another cell. The lines before the first head are a code cell
+/// with no marker unless they are blank, and a text with no marker has no cells.
+pub fn cells(text: &str) -> Vec<(Option<usize>, Range<usize>, CellKind, String)> {
+    let (mut cells, mut from, mut lo) = (Vec::new(), 0, 0);
+    for (at, whole) in text.split('\n').enumerate() {
+        // A line is read without the `\r` that ends it in a file written with CRLF.
+        let row = whole.strip_suffix('\r').unwrap_or(whole);
+        if let Some((title, kind)) = heading(row) {
+            let head = head(text, from, lo);
+            if cells.is_empty() && !text[..head.start].trim().is_empty() {
+                cells.push((None, 0..0, CellKind::Code, String::new()));
+            }
+            let lines = at - usize::from(head.start < lo)
+                ..at + 1 + usize::from(head.end > lo + whole.len() + 1);
+            cells.push((Some(at), lines, kind, title));
+            from = head.end;
+        }
+        lo += whole.len() + 1;
+    }
+    cells
 }
 
 #[cfg(test)]
@@ -118,16 +137,6 @@ mod tests {
         for line in ["# -", "# ---", "# --x-", "####", "# =-=-", "  # ====", "# == =="] {
             assert!(!banner(line), "{line}");
         }
-    }
-
-    #[test]
-    fn a_message_names_a_cell_without_the_banner_around_its_title() {
-        assert_eq!(name("======== Data ========"), "Data");
-        assert_eq!(name("----Data-- x ~~~~"), "Data-- x");
-        assert_eq!(
-            (name("========"), name("== Data =="), name("a = b")),
-            ("", "== Data ==", "a = b")
-        );
     }
 
     #[test]

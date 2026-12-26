@@ -1,5 +1,5 @@
 use crate::clike::{Byte, CLike, Pending, Syntax};
-use crate::{After, Carried, Fraction, Lexer, Token, name_byte};
+use crate::{After, Fraction, Lexer, Mode, Token, name_byte};
 
 /// The state that a line of C# carries into the next.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -23,18 +23,16 @@ impl CLike<'_> for CSharp {
     const SYNTAX: Syntax<'static> =
         Syntax { quotes: b"'", fraction: Fraction::BeforeDigit, extra: b"\"$@[.", ..Syntax::C };
 
-    fn resume(&mut self, lexer: &mut Lexer<'_>, carried: Carried) -> Option<Carried> {
-        match carried {
-            Carried::CSharp(State::Block) => {
-                (!lexer.closes(0, b"*/", Token::Comment)).then_some(carried)
-            }
-            Carried::CSharp(State::Verbatim { interpolated }) => {
+    fn resume(&mut self, lexer: &mut Lexer<'_>, mode: Mode) -> Option<Mode> {
+        match mode {
+            Mode::CSharp(State::Block) => (!lexer.closes(0, b"*/", Token::Comment)).then_some(mode),
+            Mode::CSharp(State::Verbatim { interpolated }) => {
                 let closed = lexer.csharp_quoted(true, interpolated);
                 lexer.push(0, Token::String);
-                (!closed).then_some(carried)
+                (!closed).then_some(mode)
             }
-            Carried::CSharp(State::Raw { quotes }) => lexer.csharp_raw(0, quotes),
-            Carried::Code => {
+            Mode::CSharp(State::Raw { quotes }) => lexer.csharp_raw(0, quotes),
+            Mode::Code => {
                 lexer.csharp_directive();
                 None
             }
@@ -60,7 +58,7 @@ impl CLike<'_> for CSharp {
         Byte::Read
     }
 
-    fn name(&mut self, lexer: &mut Lexer<'_>, from: usize) -> Option<Carried> {
+    fn name(&mut self, lexer: &mut Lexer<'_>, from: usize) -> Option<Mode> {
         let was = self.pending.at(lexer, from);
         let word = lexer.word_bytes();
         let class = token(word);
@@ -84,8 +82,8 @@ impl CLike<'_> for CSharp {
         None
     }
 
-    fn block(_depth: u32, _doc: bool) -> Carried {
-        Carried::CSharp(State::Block)
+    fn block(_depth: u32, _doc: bool) -> Mode {
+        Mode::CSharp(State::Block)
     }
 }
 
@@ -93,7 +91,7 @@ impl Lexer<'_> {
     /// Reads a string from its prefix of `$` and `@` at `from`.
     ///
     /// A `@` before a name is a verbatim name such as `@class`, which is plain, and any other prefix is skipped.
-    fn csharp_string(&mut self, from: usize) -> Option<Carried> {
+    fn csharp_string(&mut self, from: usize) -> Option<Mode> {
         let (mut dollars, mut verbatim) = (0, false);
         while let Some(b) = self.peek(0) {
             match b {
@@ -119,7 +117,7 @@ impl Lexer<'_> {
         let closed = self.csharp_quoted(verbatim, interpolated);
         self.push(from, Token::String);
         // A regular string left open at the end of the line is colored to the end and carries nothing.
-        (!closed && verbatim).then_some(Carried::CSharp(State::Verbatim { interpolated }))
+        (!closed && verbatim).then_some(Mode::CSharp(State::Verbatim { interpolated }))
     }
 
     /// Reads the rest of a string and returns whether it closed on this line.
@@ -155,7 +153,7 @@ impl Lexer<'_> {
     }
 
     /// Reads a raw string from `from` to a run of `quotes` quotes.
-    fn csharp_raw(&mut self, from: usize, quotes: u8) -> Option<Carried> {
+    fn csharp_raw(&mut self, from: usize, quotes: u8) -> Option<Mode> {
         let run = usize::from(quotes);
         let rest = self.text.get(self.at..).unwrap_or_default();
         let end = rest.windows(run).position(|window| window.iter().all(|b| *b == b'"'));
@@ -165,7 +163,7 @@ impl Lexer<'_> {
             self.at += 1;
         }
         self.push(from, Token::String);
-        end.is_none().then_some(Carried::CSharp(State::Raw { quotes }))
+        end.is_none().then_some(Mode::CSharp(State::Raw { quotes }))
     }
 
     /// Colors a directive where the line starts with `#`.

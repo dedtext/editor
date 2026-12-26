@@ -1,5 +1,5 @@
 use crate::clike::{Byte, CLike, Syntax};
-use crate::{Carried, Lexer, Token, conventional, name_byte};
+use crate::{Lexer, Mode, Token, conventional, name_byte};
 
 /// The state that a line of Rust carries into the next.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -29,9 +29,9 @@ impl CLike<'_> for Rust {
     const SYNTAX: Syntax<'static> =
         Syntax { nests: true, leading_dot: false, extra: b"#", ..Syntax::C };
 
-    fn resume(&mut self, lexer: &mut Lexer<'_>, carried: Carried) -> Option<Carried> {
-        let Carried::Rust(state) = carried else { return None };
-        lexer.rust_resume(state).map(Carried::Rust)
+    fn resume(&mut self, lexer: &mut Lexer<'_>, mode: Mode) -> Option<Mode> {
+        let Mode::Rust(state) = mode else { return None };
+        lexer.rust_resume(state).map(Mode::Rust)
     }
 
     fn extra(&mut self, lexer: &mut Lexer<'_>, _b: u8, from: usize) -> Byte {
@@ -43,24 +43,24 @@ impl CLike<'_> for Rust {
         Byte::Read
     }
 
-    fn name(&mut self, lexer: &mut Lexer<'_>, from: usize) -> Option<Carried> {
-        lexer.rust_name(from).map(Carried::Rust)
+    fn name(&mut self, lexer: &mut Lexer<'_>, from: usize) -> Option<Mode> {
+        lexer.rust_name(from).map(Mode::Rust)
     }
 
     fn number(&mut self, lexer: &mut Lexer<'_>) {
         lexer.rust_number();
     }
 
-    fn string(&mut self, lexer: &mut Lexer<'_>, from: usize, quote: u8) -> Option<Carried> {
+    fn string(&mut self, lexer: &mut Lexer<'_>, from: usize, quote: u8) -> Option<Mode> {
         if quote == b'\'' {
             lexer.rust_char(from);
             return None;
         }
-        (!lexer.rust_quoted(from)).then_some(Carried::Rust(State::Quoted))
+        (!lexer.rust_quoted(from)).then_some(Mode::Rust(State::Quoted))
     }
 
-    fn block(depth: u32, _doc: bool) -> Carried {
-        Carried::Rust(State::Block { depth })
+    fn block(depth: u32, _doc: bool) -> Mode {
+        Mode::Rust(State::Block { depth })
     }
 }
 
@@ -230,15 +230,15 @@ fn use_line(text: &[u8]) -> bool {
 mod tests {
     use super::State;
     use crate::tests::cases;
-    use crate::{Carried, Lang, line};
+    use crate::{Lang, Mode, lex_line};
 
     #[test]
     fn the_sample_leaves_a_block_comment_open_after_its_eleventh_line() {
         let sample = include_str!("../samples/sample.rs");
-        let carried = |rows: std::str::Lines| {
-            rows.take(11).fold(Carried::Code, |carried, text| line(Lang::Rust, carried, text).1)
+        let mode = |rows: std::str::Lines| {
+            rows.take(11).fold(Mode::Code, |mode, text| lex_line(Lang::Rust, mode, text).1)
         };
-        assert_eq!(carried(sample.lines()), Carried::Rust(State::Block { depth: 1 }));
+        assert_eq!(mode(sample.lines()), Mode::Rust(State::Block { depth: 1 }));
     }
 
     cases! {

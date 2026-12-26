@@ -11,7 +11,7 @@
 //!
 //! Each line is lexed alone in one pass, because a log may be very large.
 
-use crate::{Carried, Lexer, Token, lowered, name_byte};
+use crate::{Lexer, Mode, Token, lowered, name_byte};
 
 /// The most brackets that may be open at once.
 const DEPTH: usize = 32;
@@ -389,7 +389,7 @@ struct Open {
 }
 
 impl Lexer<'_> {
-    pub(crate) fn log(&mut self) -> Carried {
+    pub(crate) fn log(&mut self) -> Mode {
         let text = self.text;
         let mut head = Head { only: true, leads: false, one: false };
         let mut open = Open { brackets: [(0, 0); DEPTH], count: 0, past: 0 };
@@ -479,7 +479,7 @@ impl Lexer<'_> {
         if unmatched {
             self.tokens.retain(|(range, _)| !range.is_empty());
         }
-        Carried::Code
+        Mode::Code
     }
 
     /// Empties the tokens of the brackets `opened`.
@@ -899,7 +899,7 @@ mod tests {
                     .wrapping_add(1_442_695_040_888_963_407);
                 text.push_str(fragments[(seed >> 33) as usize % fragments.len()]);
             }
-            let (tokens, _) = crate::line(Lang::Log, crate::Carried::Code, &text);
+            let (tokens, _) = crate::lex_line(Lang::Log, crate::Mode::Code, &text);
             let mut end = 0;
             for (range, _) in tokens {
                 assert!(range.start >= end && range.start < range.end, "{text:?} {range:?}");

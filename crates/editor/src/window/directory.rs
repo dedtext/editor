@@ -8,6 +8,7 @@ use std::sync::Mutex;
 use std::sync::mpsc;
 
 use crate::system::instance::{Sent, Waiter};
+use crate::system::work;
 use crate::window::WindowId;
 use crate::workspace::FilePath;
 

@@ -2,10 +2,11 @@
 
 use std::ops::Range;
 
-use crate::{Carried, Embedded, Fences, Lang, Lexer, Token, line_into, name_byte};
+use crate::{Embedded, Fences, Lang, Lexer, Mode, Token, lex_into, name_byte};
 
 /// A template language.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum Template {
     /// Handlebars and Mustache, whose tags are in `{{ }}`.
     Handlebars,
@@ -24,6 +25,7 @@ pub enum Template {
 
 /// The language of a template's text outside its tags.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum Host {
     /// Text that no language colors, such as a config file of its own form.
     Text,
@@ -164,10 +166,10 @@ enum Next {
 }
 
 impl<'t> Lexer<'t> {
-    /// Lexes a line of `template` over the text of `host`, given the state `carried`.
-    pub(crate) fn template(&mut self, template: Template, host: Host, carried: Carried) -> Carried {
-        let (mut state, inner) = match carried {
-            Carried::Template { tag, host } => (tag, host),
+    /// Lexes a line of `template` over the text of `host`, given the state `mode`.
+    pub(crate) fn template(&mut self, template: Template, host: Host, mode: Mode) -> Mode {
+        let (mut state, inner) = match mode {
+            Mode::Template { tag, host } => (tag, host),
             _ => (None, None),
         };
         let syntax = template.syntax();
@@ -203,9 +205,9 @@ impl<'t> Lexer<'t> {
             None => None,
         };
         if state.is_none() && inner.is_none() {
-            return Carried::Code;
+            return Mode::Code;
         }
-        Carried::Template { tag: state, host: inner }
+        Mode::Template { tag: state, host: inner }
     }
 
     /// Lexes the text outside `regions` in `lang` after the state `inner`.
@@ -217,11 +219,11 @@ impl<'t> Lexer<'t> {
         inner: Option<Embedded>,
         regions: &[Range<usize>],
     ) -> Option<Embedded> {
-        let carried = inner.map_or(Carried::Code, Carried::from);
+        let mode = inner.map_or(Mode::Code, Mode::from);
         let mut runs = Vec::new();
         let next = if regions.is_empty() {
             let text = std::str::from_utf8(self.text).unwrap_or_default();
-            line_into(lang, Fences::default(), carried, text, &mut runs)
+            lex_into(lang, Fences::default(), mode, text, &mut runs)
         } else {
             // Each tag starts and ends at an ASCII delimiter, so the blanked text is still UTF-8.
             let mut blanked = self.text.to_vec();
@@ -229,7 +231,7 @@ impl<'t> Lexer<'t> {
                 blanked[region.clone()].fill(b' ');
             }
             let blanked = String::from_utf8(blanked).unwrap_or_default();
-            line_into(lang, Fences::default(), carried, &blanked, &mut runs)
+            lex_into(lang, Fences::default(), mode, &blanked, &mut runs)
         };
         if regions.is_empty() {
             self.tokens.extend(runs);
@@ -250,7 +252,7 @@ impl<'t> Lexer<'t> {
             self.tokens.sort_by_key(|(range, _)| range.start);
         }
         match next.embedded() {
-            Carried::Code => None,
+            Mode::Code => None,
             embedded => Some(embedded),
         }
     }
@@ -638,7 +640,7 @@ impl<'t> Lexer<'t> {
         }
         let text = std::str::from_utf8(&self.text[from..end]).unwrap_or_default();
         let mut runs = Vec::new();
-        line_into(lang, Fences::default(), Carried::Code, text, &mut runs);
+        lex_into(lang, Fences::default(), Mode::Code, text, &mut runs);
         self.tokens.extend(
             runs.into_iter().map(|(range, token)| (range.start + from..range.end + from, token)),
         );

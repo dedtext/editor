@@ -6,6 +6,8 @@
 use std::collections::BTreeMap;
 use std::sync::Mutex;
 
+use crate::system::work;
+
 /// The count of each window, and the sum that the badge shows.
 static COUNTS: Mutex<(BTreeMap<u64, usize>, usize)> = Mutex::new((BTreeMap::new(), 0));
 

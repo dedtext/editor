@@ -3,7 +3,7 @@
 mod jsx;
 
 use crate::look::{Bracket, Look};
-use crate::{Carried, FIELDS, Lexer, Token, conventional, name_byte};
+use crate::{FIELDS, Lexer, Mode, Token, conventional, name_byte};
 
 /// The state that a line of JavaScript, TypeScript and their JSX carries into the next.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -19,33 +19,33 @@ pub enum State {
 }
 
 impl Lexer<'_> {
-    pub(crate) fn javascript(&mut self, carried: Carried) -> Carried {
-        match carried {
-            Carried::JavaScript(State::Block) if !self.closes(0, b"*/", Token::Comment) => {
-                return carried;
+    pub(crate) fn javascript(&mut self, mode: Mode) -> Mode {
+        match mode {
+            Mode::JavaScript(State::Block) if !self.closes(0, b"*/", Token::Comment) => {
+                return mode;
             }
-            Carried::JavaScript(State::Template { depth }) => {
+            Mode::JavaScript(State::Template { depth }) => {
                 if let Some(depth) = self.js_template(0, depth) {
-                    return Carried::JavaScript(State::Template { depth });
+                    return Mode::JavaScript(State::Template { depth });
                 }
             }
-            Carried::JavaScript(State::Jsx(frames)) => {
+            Mode::JavaScript(State::Jsx(frames)) => {
                 if let Some(frames) = self.jsx_resume(frames.as_slice()) {
-                    return Carried::JavaScript(State::Jsx(frames));
+                    return Mode::JavaScript(State::Jsx(frames));
                 }
             }
             _ => {}
         }
-        let value = matches!(carried, Carried::JavaScript(State::Template { .. } | State::Jsx(_)));
+        let value = matches!(mode, Mode::JavaScript(State::Template { .. } | State::Jsx(_)));
         self.javascript_code(value, false, 0).0
     }
 
     /// Lexes TypeScript, where a `<` never opens JSX.
-    pub(crate) fn typescript(&mut self, carried: Carried) -> Carried {
+    pub(crate) fn typescript(&mut self, mode: Mode) -> Mode {
         self.jsx = false;
-        let carried = self.javascript(carried);
+        let mode = self.javascript(mode);
         self.jsx = true;
-        carried
+        mode
     }
 
     /// Lexes code to the end of the line or to its closing `}`.
@@ -58,7 +58,7 @@ impl Lexer<'_> {
         mut value: bool,
         nested: bool,
         mut braces: u32,
-    ) -> (Carried, Option<u32>) {
+    ) -> (Mode, Option<u32>) {
         // Whether the token before is one after which a primitive type's name is a kind, such as `:` or `|`.
         let mut typed = Typed::No;
         // Whether the token before is a `.`, after which a name is a property and never a keyword.
@@ -78,14 +78,14 @@ impl Lexer<'_> {
             let after_new = std::mem::replace(&mut new, false);
             let after_alias = std::mem::replace(&mut alias, false);
             match b {
-                b'}' if nested && braces == 0 => return (Carried::Code, None),
+                b'}' if nested && braces == 0 => return (Mode::Code, None),
                 b'/' if self.peek(1) == Some(b'/') => {
                     self.color_rest(from, Token::Comment);
                 }
                 b'/' if self.peek(1) == Some(b'*') => {
                     self.at += 2;
                     if !self.closes(from, b"*/", Token::Comment) {
-                        return (Carried::JavaScript(State::Block), Some(braces));
+                        return (Mode::JavaScript(State::Block), Some(braces));
                     }
                     (typed, dot, new, alias) = (after_typed, after_dot, after_new, after_alias);
                 }
@@ -98,7 +98,7 @@ impl Lexer<'_> {
                 b'`' => {
                     self.at += 1;
                     if let Some(depth) = self.js_template(from, 0) {
-                        return (Carried::JavaScript(State::Template { depth }), Some(braces));
+                        return (Mode::JavaScript(State::Template { depth }), Some(braces));
                     }
                     value = true;
                 }
@@ -158,7 +158,7 @@ impl Lexer<'_> {
                 }
                 b'<' if !value && self.jsx && self.jsx_starts() => match self.jsx_element() {
                     None => value = true,
-                    Some(frames) => return (Carried::JavaScript(State::Jsx(frames)), Some(braces)),
+                    Some(frames) => return (Mode::JavaScript(State::Jsx(frames)), Some(braces)),
                 },
                 b'.' if self.peek(1) == Some(b'.') && self.peek(2) == Some(b'.') => {
                     self.at += 3;
@@ -196,7 +196,7 @@ impl Lexer<'_> {
                 }
             }
         }
-        (Carried::Code, nested.then_some(braces))
+        (Mode::Code, nested.then_some(braces))
     }
 
     /// Colors a template from `from` to its closing backtick or the line's end.
@@ -243,9 +243,9 @@ impl Lexer<'_> {
     fn substitution(&mut self, start: usize) -> Option<u32> {
         let before = self.tokens.len();
         self.fields += 1;
-        let (carried, open) = self.javascript_code(false, true, 0);
+        let (mode, open) = self.javascript_code(false, true, 0);
         self.fields -= 1;
-        if carried != Carried::Code || open.is_some() {
+        if mode != Mode::Code || open.is_some() {
             self.tokens.truncate(before);
             return Some(open.unwrap_or(0));
         }
@@ -466,18 +466,18 @@ mod tests {
     use super::State;
     use super::jsx::frames;
     use crate::tests::cases;
-    use crate::{Carried, Lang, Token, line};
+    use crate::{Lang, Mode, Token, lex_line};
 
     fn runs(text: &str) -> Vec<(&str, Token)> {
-        let (tokens, carried) = line(Lang::JavaScript, Carried::Code, text);
-        assert_eq!(carried, Carried::Code);
+        let (tokens, mode) = lex_line(Lang::JavaScript, Mode::Code, text);
+        assert_eq!(mode, Mode::Code);
         tokens.into_iter().map(|(range, token)| (&text[range], token)).collect()
     }
 
     #[test]
     fn elements_nested_past_the_limit_are_lexed_without_overflowing() {
         for opener in ["{<a>", "<a b={", "<a>{", "${<a>", "`${<a>{"] {
-            let (tokens, _) = line(Lang::JavaScript, Carried::Code, &opener.repeat(50_000));
+            let (tokens, _) = lex_line(Lang::JavaScript, Mode::Code, &opener.repeat(50_000));
             assert!(!tokens.is_empty(), "{opener}");
         }
     }
@@ -499,17 +499,17 @@ mod tests {
     fn a_long_minified_line_colors_every_statement() {
         let statement = "function f(a){return a/2>1?\"big\":/x/.test(a)}var b=0x1f;";
         let text = statement.repeat(5000);
-        let (tokens, carried) = line(Lang::JavaScript, Carried::Code, &text);
-        assert_eq!(carried, Carried::Code);
+        let (tokens, mode) = lex_line(Lang::JavaScript, Mode::Code, &text);
+        assert_eq!(mode, Mode::Code);
         assert_eq!(tokens.len(), 5000 * 14);
         assert!(tokens.windows(2).all(|pair| pair[0].0.end <= pair[1].0.start));
     }
 
     #[test]
     fn an_empty_line_has_no_runs_and_keeps_its_state() {
-        assert_eq!(line(Lang::JavaScript, Carried::Code, ""), (Vec::new(), Carried::Code));
-        let template = Carried::JavaScript(State::Template { depth: 1 });
-        assert_eq!(line(Lang::JavaScript, template, ""), (Vec::new(), template));
+        assert_eq!(lex_line(Lang::JavaScript, Mode::Code, ""), (Vec::new(), Mode::Code));
+        let template = Mode::JavaScript(State::Template { depth: 1 });
+        assert_eq!(lex_line(Lang::JavaScript, template, ""), (Vec::new(), template));
     }
 
     cases! {

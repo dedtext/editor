@@ -1176,9 +1176,9 @@ fn only_pythons_docs_are_rewritten_from_restructured_text() {
 
 #[test]
 fn a_script_that_the_editor_plays_is_known_by_its_double_extension() {
-    assert_kind(Kind::Play, &["shots/csharp.play.ded", "shots/scratch/Theme.PLAY.DED"]);
-    assert_ne!(Kind::detect("notes.ded", ""), Some(Kind::Play));
-    lexed(Kind::Play, lex::Lang::Play, "# ");
+    assert_kind(Kind::DedPlay, &["shots/csharp.play.ded", "shots/scratch/Theme.PLAY.DED"]);
+    assert_ne!(Kind::detect("notes.ded", ""), Some(Kind::DedPlay));
+    lexed(Kind::DedPlay, lex::Lang::DedPlay, "# ");
 }
 
 #[test]

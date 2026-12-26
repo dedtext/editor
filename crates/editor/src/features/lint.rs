@@ -8,12 +8,12 @@ use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
 
 use ropey::Rope;
-use work::Work;
 
 use crate::document::diagnostics::{Diagnostic, DiagnosticStore, FileDiagnostics};
 use crate::document::{Doc, DocId};
 use crate::filetype::Linter;
 use crate::system::Limits;
+use crate::system::work::Work;
 use crate::system::{Revision, Seen};
 use crate::window::{Extension, Tabs, Window};
 use crate::workspace::FilePath;

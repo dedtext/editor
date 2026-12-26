@@ -1,4 +1,4 @@
-use crate::{After, Carried, Lexer, Token};
+use crate::{After, Lexer, Mode, Token};
 
 /// The string or block comment that a line of Lean leaves open.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -76,11 +76,11 @@ fn name_rest(c: char) -> bool {
 }
 
 impl<'t> Lexer<'t> {
-    pub(crate) fn lean(&mut self, carried: Carried) -> Carried {
-        if let Carried::Lean(state) = carried
+    pub(crate) fn lean(&mut self, mode: Mode) -> Mode {
+        if let Mode::Lean(state) = mode
             && let Some(open) = self.lean_resume(state)
         {
-            return Carried::Lean(open);
+            return Mode::Lean(open);
         }
         let mut after = After::Nothing;
         while let Some(b) = self.peek(0) {
@@ -102,13 +102,13 @@ impl<'t> Lexer<'t> {
                     let token = if doc { Token::Docstring } else { Token::Comment };
                     let depth = self.nested(from, b"/-", b"-/", 1, token);
                     if depth > 0 {
-                        return Carried::Lean(State::Block { depth, doc });
+                        return Mode::Lean(State::Block { depth, doc });
                     }
                 }
                 b'"' => {
                     self.at += 1;
                     if let Some(open) = self.lean_quoted(from, None) {
-                        return Carried::Lean(open);
+                        return Mode::Lean(open);
                     }
                 }
                 b'\'' => self.lean_char(from),
@@ -135,14 +135,14 @@ impl<'t> Lexer<'t> {
                     }
                     Some((c, _)) if name_start(c) || c == '«' => {
                         if let Some(open) = self.lean_word(from, was, &mut after) {
-                            return Carried::Lean(open);
+                            return Mode::Lean(open);
                         }
                     }
                     _ => self.step(),
                 },
             }
         }
-        Carried::Code
+        Mode::Code
     }
 
     /// Continues what the line before left open, and returns the state left open at the end of this line.

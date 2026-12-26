@@ -15,9 +15,9 @@ use std::time::{Duration, Instant};
 use crate::document::{Doc, DocId, Text, doc};
 use crate::features::lsp::{LanguageServers, Replacement};
 use crate::filetype::{Formatter, FormatterSpec, Formatting, Kind};
+use crate::system::work::{self, End, Stdin, Work};
 use crate::window::{InContext, Scope, Settings, Window};
 use crate::workspace::{folders, paths};
-use work::{End, Stdin, Work};
 
 /// The formatting that a save of a file waits on.
 pub(crate) struct Saving {
