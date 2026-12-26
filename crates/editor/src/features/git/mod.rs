@@ -284,11 +284,13 @@ fn blame<T>(job: &Job<T>, top: &Path, relative: &Path, text: &str) -> Result<Bla
 
 /// Switches the repository at `dir` to `branch` for `job`.
 ///
+/// Git first makes `branch` to follow `tracked`, a branch of a remote, where that is given.
 /// `reached` is given the percentage of the files written so far, and none once git has written them all.
 fn switch(
     job: &Job<()>,
     dir: &Path,
     branch: &str,
+    tracked: Option<&str>,
     mut reached: impl FnMut(Option<u8>) + Send + 'static,
 ) -> Result<(), String> {
     let written = Arc::new(Mutex::new(Vec::<String>::new()));
@@ -299,7 +301,10 @@ fn switch(
             None => work::lock(&written).push(line),
         }) as Box<dyn FnMut(String) + Send>
     };
-    let mut command = git(dir, &["switch", "--progress", branch]);
+    let mut command = match tracked {
+        Some(tracked) => git(dir, &["switch", "--progress", "-c", branch, "--track", tracked]),
+        None => git(dir, &["switch", "--progress", branch]),
+    };
     // Git waits 2 s before it reports progress, though a switch shows sooner than that.
     command.env("GIT_PROGRESS_DELAY", "0");
     let process = job.spawn_logged(command, Stdin::Closed, Some(each))?;
@@ -657,19 +662,23 @@ impl Git {
 
     /// Switches the repository of `folder` to `branch`.
     ///
-    /// A branch of a remote, such as `origin/spike`, is switched to by just its name, which git makes a branch of
-    /// that follows the remote's. It does nothing while another switch is running.
+    /// For a branch of a remote, such as `origin/spike`, it switches to the local `spike`, or makes one that follows
+    /// the remote's where there is none. It does nothing while another switch is running.
     pub(crate) fn switch(&mut self, ctx: &egui::Context, folder: &Path, branch: &str) {
         if self.switching.is_some() {
             return;
         }
         let Some(repo) = self.found_in(folder) else { return };
         let top = repo.top.clone();
-        let remote = self.branches.iter().flatten().any(|row| row.remote && row.name == branch);
+        let has_branch = |name: &str, remote: bool| {
+            self.branches.iter().flatten().any(|row| row.remote == remote && row.name == name)
+        };
+        let remote = has_branch(branch, true);
         let name = match remote {
             true => branch.split_once('/').map_or(branch, |(_, name)| name).to_string(),
             false => branch.to_string(),
         };
+        let tracked = (remote && !has_branch(&name, false)).then(|| branch.to_string());
         let (dir, to) = (top.clone(), name.clone());
         let percentage = Arc::new(Mutex::new(None));
         let (reached, waking) = (Arc::clone(&percentage), work::Waker::new(ctx));
@@ -679,7 +688,7 @@ impl Git {
         };
         // A switch has no deadline, because stopping git partway could leave the files of both branches mixed.
         let work = Work::start(ctx, None, move |job| {
-            switch(job, &dir, &to, reached)
+            switch(job, &dir, &to, tracked.as_deref(), reached)
                 .map_err(|why| format!("Could not switch to `{to}`\n{why}"))
         });
         let began = Instant::now();

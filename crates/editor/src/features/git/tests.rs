@@ -190,6 +190,20 @@ fn a_push_made_outside_the_editor_clears_the_commits_ahead_without_input() {
 }
 
 #[test]
+fn a_remote_not_named_origin_is_found_for_a_branch_with_and_without_an_upstream() {
+    let (screen, mut app) = repository("git-remote", &[("a.txt", "one\n")]);
+    let (path, root) = (app.at("a.txt"), app.root().to_path_buf());
+    let url = |name: &str| format!("https://github.com/o/{name}.git");
+    for name in ["private", "github"] {
+        git_in(&root, &["remote", "add", name, &url(name)]);
+    }
+    let remote = |app: &Root| app.extensions.git.state(&path).and_then(|s| s.remote.clone());
+    until(&screen, &mut app, |app| remote(app) == Some(url("private")));
+    git_in(&root, &["config", "branch.main.remote", "github"]);
+    until(&screen, &mut app, |app| remote(app) == Some(url("github")));
+}
+
+#[test]
 fn edits_are_found_as_hunks_against_the_index() {
     let (screen, mut app) = repository("git-hunks", &[("a.txt", "one\ntwo\nthree\n")]);
     let path = app.at("a.txt");
@@ -228,6 +242,30 @@ fn a_branch_picked_from_switch_branch_is_checked_out() {
     let root = app.root().to_path_buf();
     until(&screen, &mut app, |_| git_in(&root, &["branch", "--show-current"]).trim() == "spike");
     draw_until(&screen, &mut app, |shot| shot.has("spike"));
+}
+
+#[test]
+fn a_remotes_branch_is_followed_where_another_remote_has_one_of_the_same_name() {
+    let (screen, mut app) = repository("git-switch-remote", &[("a.txt", "one\n")]);
+    let root = app.root().to_path_buf();
+    for name in ["github", "private"] {
+        git_in(&root, &["remote", "add", name, &format!("https://github.com/o/{name}.git")]);
+        git_in(&root, &["update-ref", &format!("refs/remotes/{name}/spike"), "HEAD"]);
+    }
+    let current = || git_in(&root, &["branch", "--show-current"]).trim().to_string();
+    let switch = |app: &mut Root, branch: &str| {
+        app.extensions.git.list_branches(&screen.ctx, &root);
+        until(&screen, app, |app| app.extensions.git.branches.is_some());
+        app.extensions.git.switch(&screen.ctx, &root, branch);
+        until(&screen, app, |app| app.extensions.git.switching.is_none());
+    };
+    switch(&mut app, "private/spike");
+    assert_eq!(current(), "spike");
+    assert_eq!(git_in(&root, &["config", "branch.spike.remote"]).trim(), "private");
+    switch(&mut app, "main");
+    assert_eq!(current(), "main");
+    switch(&mut app, "private/spike");
+    assert_eq!(current(), "spike");
 }
 
 #[cfg(unix)]

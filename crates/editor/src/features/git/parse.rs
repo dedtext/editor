@@ -282,6 +282,31 @@ pub(crate) fn detail(printed: &str) -> Detail {
     detail
 }
 
+/// The pattern of the keys that [`remote_name`] reads from `git config -z --get-regexp`.
+pub(crate) const REMOTES: &str =
+    r"^(branch\..*\.remote|remote\..*\.url|checkout\.defaultremote|remote\.pushdefault)$";
+
+/// Chooses the remote of `branch` from the `config` that git prints for [`REMOTES`].
+///
+/// A branch that does not follow a remote takes the default that the config sets, then `origin`, then the first remote.
+pub(crate) fn remote_name<'a>(config: &'a str, branch: &str) -> Option<&'a str> {
+    let entries: Vec<(&str, &str)> =
+        config.split('\0').filter_map(|entry| entry.split_once('\n')).collect();
+    let remotes: Vec<&str> = (entries.iter())
+        .filter_map(|(key, _)| key.strip_prefix("remote.")?.strip_suffix(".url"))
+        .collect();
+    // The last value of a key wins. A branch that follows a local one has `.` as its remote.
+    let value = |wanted: &str| {
+        let (_, name) = entries.iter().rfind(|(key, _)| *key == wanted)?;
+        remotes.contains(name).then_some(*name)
+    };
+    value(&format!("branch.{branch}.remote"))
+        .or_else(|| value("checkout.defaultremote"))
+        .or_else(|| value("remote.pushdefault"))
+        .or_else(|| remotes.iter().find(|name| **name == "origin").copied())
+        .or_else(|| remotes.first().copied())
+}
+
 /// Links to commit `hash` on the host of the remote `url`.
 ///
 /// - GitHub, GitLab and Forgejo are known by name, also within a host such as `gitlab.example.com`.
@@ -440,6 +465,32 @@ mod tests {
         let detail = detail(printed);
         assert_eq!(detail.subject, "Draw the band's foot");
         assert_eq!((detail.files, detail.added, detail.removed), (3, 221, 3));
+    }
+
+    #[test]
+    fn a_branchs_remote_comes_before_the_set_default_then_origin_then_the_first() {
+        let config = |keys: &[&str]| keys.iter().map(|key| format!("{key}\0")).collect::<String>();
+        let private = "remote.private.url\ngit@github.com:o/private.git";
+        let github = "remote.github.url\ngit@github.com:o/r.git";
+        let origin = "remote.origin.url\ngit@github.com:o/origin.git";
+        let follows = "branch.fix/a.b.remote\ngithub";
+        let chosen = |keys: &[&str], branch| remote_name(&config(keys), branch).map(str::to_owned);
+        assert_eq!(chosen(&[], "main"), None);
+        assert_eq!(chosen(&[private, github], "main").as_deref(), Some("private"));
+        assert_eq!(chosen(&[private, github, origin], "main").as_deref(), Some("origin"));
+        assert_eq!(
+            chosen(&[private, origin, github, follows], "fix/a.b").as_deref(),
+            Some("github")
+        );
+        for key in ["checkout.defaultremote", "remote.pushdefault"] {
+            let default = format!("{key}\ngithub");
+            let keys = [private, origin, github, &default];
+            assert_eq!(chosen(&keys, "main").as_deref(), Some("github"), "{key}");
+        }
+        for unknown in [".", "gone"] {
+            let follows = format!("branch.main.remote\n{unknown}");
+            assert_eq!(chosen(&[private, &follows], "main").as_deref(), Some("private"));
+        }
     }
 
     #[test]

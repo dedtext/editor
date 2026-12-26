@@ -20,7 +20,7 @@ use crate::workspace::FilePath;
 pub(crate) struct State {
     pub(crate) status: Status,
     pub(crate) operation: Option<String>,
-    /// The address of the remote that the branch follows, or of `origin`.
+    /// The address of the remote that [`parse::remote_name`] chooses for the branch.
     pub(crate) remote: Option<String>,
     /// The full path of each file in conflict and the lines where its conflicts start.
     pub(crate) conflicts: Vec<(FilePath, Vec<usize>)>,
@@ -135,9 +135,11 @@ pub(super) fn state(job: &Job<Arc<State>>, query: &Query) -> Result<(), String> 
     let top = &query.top;
     let args = ["status", "--porcelain=v2", "--branch", "-z", "--untracked-files=no"];
     let status = parse::status(&run(job, top, &args)?);
-    let upstream = status.upstream.as_deref();
-    let remote = upstream.and_then(|u| u.split('/').next()).unwrap_or("origin").to_string();
-    let remote = run(job, top, &["remote", "get-url", &remote]).ok();
+    // Git fails where no key matches, as in a repository without a remote.
+    let config = run(job, top, &["config", "-z", "--get-regexp", parse::REMOTES]);
+    let config = config.unwrap_or_default();
+    let remote = parse::remote_name(&config, &status.head);
+    let remote = remote.and_then(|name| run(job, top, &["remote", "get-url", name]).ok());
     let remote = remote.map(|url| url.trim().to_string()).filter(|url| !url.is_empty());
     let conflicts = (status.conflicted.iter())
         .map(|path| {
