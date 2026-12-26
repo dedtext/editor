@@ -1476,7 +1476,6 @@ version = "1.0.0"
 dependencies = [
  "editor-dissect",
  "editor-lex",
- "editor-work",
  "egui",
  "pulldown-cmark",
  "regex",

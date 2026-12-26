@@ -210,6 +210,18 @@ pub fn typing(
     coded
 }
 
+/// Runs the `requests` of a find on this thread and keeps the results for its next frame.
+pub fn run_find(requests: &crate::code::FindRequests, results: &mut crate::code::FindResults) {
+    use std::sync::Arc;
+    let search = results.search.take();
+    results.search = requests.search.as_ref().map(|request| match search {
+        Some((last, found)) if Arc::ptr_eq(&last, request) => (last, found),
+        _ => (request.clone(), request.run(|| false)),
+    });
+    results.replace_all =
+        (requests.replace_all.as_ref()).map(|request| (request.clone(), request.run(|| false)));
+}
+
 /// A window of `size` drawn frame after frame on one context, so that egui keeps its memory between frames as an app does.
 pub struct Screen {
     pub ctx: Context,

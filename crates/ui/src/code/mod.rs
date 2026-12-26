@@ -7,7 +7,7 @@ mod complete;
 pub use complete::{Completion, CompletionCause, CompletionKind, Completions, in_name};
 mod context;
 pub(crate) mod find;
-pub use find::request as request_find;
+pub use find::{FindRequests, FindResults, Found, ReplaceAll, Search, request as request_find};
 mod hover;
 mod html;
 mod image;
@@ -90,6 +90,8 @@ pub struct CodeEditor {
     pub bands: Vec<Band>,
     /// The chars of the matches in a text that is part of a whole that [`find`] searches.
     pub found: Option<Vec<Range<usize>>>,
+    /// The results of the last frame's [`CodeResponse::find_requests`] that have arrived.
+    pub find_results: FindResults,
     /// The caller's own actions that a right click offers after the line's.
     ///
     /// Each group is ruled apart from the next. The one picked is reported as [`CodeResponse::picked_action`] by its
@@ -461,6 +463,8 @@ pub struct CodeResponse {
     pub clicked: Option<Token>,
     /// The file and the line and column of a place in a diagnostic that was clicked this frame.
     pub open: Option<(String, (usize, usize))>,
+    /// The work that the editor's own find needs the caller to run off the frame.
+    pub find_requests: FindRequests,
     /// The typed edits for the caller to apply in turn.
     pub edits: Edits,
     /// The whole text that replace all wrote off the frame, for the caller to take as one change before `edits`.
@@ -615,14 +619,28 @@ fn put(
 /// The chars of the matches of a find in order.
 pub type Matches = Arc<Vec<Range<usize>>>;
 
+/// The matches of a find in one frame and what its keys and bar did.
+#[derive(Default)]
+pub struct Finding {
+    pub matches: Matches,
+    /// The index of the match selected.
+    pub current: Option<usize>,
+    /// The char that a step asks to reveal.
+    pub reveal: Option<usize>,
+    /// The replacements as splices of bytes.
+    pub edits: Edits,
+    /// The whole text that a replace of every match wrote off the frame, in place of splices.
+    pub replaced: Option<Rope>,
+    pub requests: FindRequests,
+}
+
 /// Finds in `text` by the bar of `id` at the top right of `over`.
 ///
-/// It gives the matches, the one selected, the char that a step asks to reveal, and the replacements as splices of
-/// bytes. A caller that draws the text in parts, such as a notebook's cells, gives each part its share of the matches
-/// as [`CodeEditor::found`].
+/// The caller runs [`Finding::requests`] off the frame and gives what has arrived as `results`. It takes the text of
+/// [`Finding::replaced`] as one change.
 ///
-/// A replace of every match of a large text runs off the frame, and gives the whole text that it wrote, once done,
-/// in place of splices. The caller makes that text its own as one change.
+/// A caller that draws the text in parts, such as a notebook's cells, gives each part its share of the matches as
+/// [`CodeEditor::found`].
 pub fn find(
     ui: &Ui,
     [id, typed]: [Id; 2],
@@ -630,35 +648,38 @@ pub fn find(
     selection: &mut (usize, usize),
     over: Rect,
     fixed: bool,
-) -> (Matches, Option<usize>, Option<usize>, Edits, Option<Rope>) {
+    results: &FindResults,
+) -> Finding {
     let mut find = find::Find::load(ui, id);
     let acts = find.keys(ui, [id, typed], text, *selection);
     find.replacing &= !fixed;
     let mut edits = Edits::new();
     // The text replaced off the frame is taken even after the bar has closed, and keeps the caret where it was.
-    let whole = find.replaced(text);
+    let whole = find.replaced(text, results);
     if let Some(whole) = &whole {
         let caret = selection.0.min(selection.1).min(whole.len_chars());
         *selection = (caret, caret);
     }
     if !find.open || whole.is_some() {
-        find.search = find.search.filter(|_| find.open);
+        find.rest();
+        let requests = find.requests();
         find.store(ui, id);
-        return (Arc::default(), None, None, edits, whole);
+        return Finding { replaced: whole, requests, ..Finding::default() };
     }
     // The acts are answered by the matches of the query as the bar left it, and wait while their search runs.
     let caret = selection.0.min(selection.1);
-    let bar_matches = find.searched(ui.ctx(), text, caret).cloned();
-    let bar = find.bar(ui, [id, typed], over, bar_matches.as_ref(), *selection);
+    let bar_matches = find.searched(text, caret, results);
+    let bar = find.bar(ui, [id, typed], over, bar_matches, *selection);
     let acts: Vec<_> = acts.into_iter().chain(bar).collect();
     find.remember(ui.ctx(), &acts);
     find.waiting.extend(acts);
-    let found = find.searched(ui.ctx(), text, caret).cloned();
-    find.answer(ui, found.as_ref(), (text, &mut edits), selection);
-    let chars = found.filter(|_| edits.is_empty()).map(|f| f.chars).unwrap_or_default();
-    let (current, reveal) = (find::current(&chars, *selection), find.reveal.take());
+    let found = find.searched(text, caret, results);
+    find.answer(ui, found, (text, &mut edits), selection);
+    let matches = found.filter(|_| edits.is_empty()).map(|f| f.chars.clone()).unwrap_or_default();
+    let (current, reveal) = (find::current(&matches, *selection), find.reveal.take());
+    let requests = find.requests();
     find.store(ui, id);
-    (chars, current, reveal, edits, None)
+    Finding { matches, current, reveal, edits, replaced: None, requests }
 }
 
 /// Measures the width of the gutter of an editor of `lines` lines under `editor`.

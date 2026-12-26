@@ -182,8 +182,12 @@ pub(crate) fn show(ui: &mut Ui, ctx: CellsCtx) -> Vec<Effect> {
     // One find over the whole text, with its bar over the pane, each block shading its share of the matches.
     let typed = focused.or(containing(cells, global.1)).map_or(egui::Id::NULL, |k| ids[k]);
     let bar = [egui::Id::unique(("find", view)), typed.with("code")];
-    let (found, current, reveal, replaced, whole) =
-        ui::code::find(ui, bar, text, &mut global, ui.max_rect(), false);
+    let results = views.find.poll();
+    let finding = ui::code::find(ui, bar, text, &mut global, ui.max_rect(), false, &results);
+    views.find.run(ui.ctx(), finding.requests);
+    let ui::code::Finding {
+        matches: found, current, reveal, edits: replaced, replaced: whole, ..
+    } = finding;
     let revealed = reveal.and_then(|at| containing(cells, at)).or(cells_view.revealing.take());
     let (mut focus, editing_doc, titling) = (
         std::mem::replace(&mut cells_view.focus, refocus),

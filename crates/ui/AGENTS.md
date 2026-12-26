@@ -1,8 +1,8 @@
 # ui
 
 This crate holds the editor's design rules and the egui atoms that draw them. It depends on `egui`, `regex`,
-`pulldown-cmark` and `ropey`, on `lex` for coloring, on `dissect` for the fields of a binary file and on `work` to run
-a find off the frame, but not on the app.
+`pulldown-cmark` and `ropey`, on `lex` for coloring and on `dissect` for the fields of a binary file, but not on the
+app. It starts no thread. A find gives its caller the searches to run off the frame, as `code::FindRequests`.
 
 ## Atoms
 

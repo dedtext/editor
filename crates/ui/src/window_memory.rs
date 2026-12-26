@@ -2,7 +2,7 @@
 
 use std::any::TypeId;
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use egui::util::IdTypeMap;
 use egui::{Context, Id, ViewportId};
@@ -17,6 +17,13 @@ type Stored = HashMap<(Id, TypeId), Remove>;
 #[derive(Clone, Default)]
 struct Entries(Arc<Mutex<HashMap<ViewportId, Stored>>>);
 
+impl Entries {
+    /// Locks the entries even after a thread panicked while holding the lock.
+    fn lock(&self) -> MutexGuard<'_, HashMap<ViewportId, Stored>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
 /// Names the registry in egui memory.
 fn registry() -> Id {
     Id::unique("ui::window_memory")
@@ -26,7 +33,7 @@ fn registry() -> Id {
 pub(crate) fn record<T: 'static>(ctx: &Context, id: Id) {
     let viewport = ctx.viewport_id();
     let entries = ctx.data_mut(|d| d.get_temp_mut_or_default::<Entries>(registry()).clone());
-    let mut entries = work::lock(&entries.0);
+    let mut entries = entries.lock();
     entries
         .entry(viewport)
         .or_default()
@@ -50,7 +57,7 @@ pub(crate) fn put<T: Clone + Send + Sync + 'static>(ctx: &Context, id: Id, value
 /// Removes every entry that the window of `viewport` stored.
 pub fn forget_window(ctx: &Context, viewport: ViewportId) {
     let Some(entries) = ctx.data(|d| d.get_temp::<Entries>(registry())) else { return };
-    let gone = work::lock(&entries.0).remove(&viewport);
+    let gone = entries.lock().remove(&viewport);
     if let Some(gone) = gone {
         ctx.data_mut(|d| gone.into_iter().for_each(|((id, _), remove)| remove(d, id)));
     }

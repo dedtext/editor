@@ -891,7 +891,8 @@ fn a_squiggle_across_paragraphs_is_drawn_on_both_and_typing_moves_text_into_the_
 #[test]
 fn an_empty_query_shows_no_matches_on_its_first_frame() {
     let mut find = super::find::Find::default();
-    let found = find.searched(&egui::Context::default(), &"x = 1\n".into(), 0);
+    let results = FindResults::default();
+    let found = find.searched(&"x = 1\n".into(), 0, &results);
     assert!(found.is_some_and(|f| f.chars.is_empty()), "the count read Searching");
 }
 
@@ -2055,6 +2056,10 @@ struct Editing {
     coded: Option<CodeResponse>,
     /// The scope that the editor draws in.
     tab: Option<Id>,
+    /// The results of the find of the editor in each scope.
+    results: std::collections::HashMap<Option<Id>, FindResults>,
+    /// Whether the requests of a find wait without a result.
+    find_waits: bool,
 }
 
 impl Editing {
@@ -2062,7 +2067,21 @@ impl Editing {
     fn on(screen: Screen, text: &str, selection: (usize, usize)) -> Editing {
         let (text, editor) = (text.into(), CodeEditor::default());
         let (id, focus, edits, rename, coded) = (Id::NULL, false, 0, None, None);
-        Editing { screen, text, selection, editor, id, focus, edits, rename, coded, tab: None }
+        let (tab, results, find_waits) = (None, Default::default(), false);
+        Editing {
+            screen,
+            text,
+            selection,
+            editor,
+            id,
+            focus,
+            edits,
+            rename,
+            coded,
+            tab,
+            results,
+            find_waits,
+        }
     }
 
     /// Returns an editor of `text` on the reference window, drawn once and then focused.
@@ -2101,8 +2120,21 @@ impl Editing {
         input: egui::RawInput,
         block: &mut dyn FnMut(&mut Ui, usize),
     ) -> (Screenshot, egui::PlatformOutput) {
-        let Editing { screen, text, selection, editor, id, focus, edits, rename, coded, tab } =
-            self;
+        let Editing {
+            screen,
+            text,
+            selection,
+            editor,
+            id,
+            focus,
+            edits,
+            rename,
+            coded,
+            tab,
+            results,
+            find_waits,
+        } = self;
+        let results = results.entry(*tab).or_default();
         screen.run(input, |ui| {
             let mut scoped = tab.map(|tab| ui.new_child(egui::UiBuilder::new().id_salt(tab)));
             let ui = scoped.as_mut().unwrap_or(ui);
@@ -2110,8 +2142,12 @@ impl Editing {
                 ui.memory_mut(|m| m.request_focus(ui.scope_id().with("code")));
             }
             let runs = Lexing::new(editor.lang, Fences::default());
+            editor.find_results = results.clone();
             let drawn =
                 testing::typing(text, |t| editor.show_with_blocks(ui, t, selection, &runs, block));
+            if !*find_waits {
+                testing::run_find(&drawn.find_requests, results);
+            }
             *edits += drawn.edits.len() + usize::from(drawn.replaced.is_some());
             (*id, *rename) = (drawn.response.id, drawn.rename.or(*rename));
             *coded = Some(drawn);
@@ -2130,9 +2166,7 @@ impl Editing {
             .texts
             .iter()
             .any(|p| p.text == "Searching…" || p.text == "Replacing…")
-        {
-            std::thread::sleep(std::time::Duration::from_millis(1));
-        }
+        {}
         self.frame(Vec::new())
     }
 
@@ -2439,18 +2473,23 @@ fn replace_changes_the_selected_match_and_selects_the_next_and_replace_all_every
 }
 
 #[test]
-fn a_search_of_a_large_text_runs_off_the_frame_and_an_edit_during_it_starts_it_again() {
-    let mut editing = Editing::new(&"sigma\n".repeat(1_000_000), (0, 0));
+fn an_edit_during_a_search_starts_it_again_and_the_result_of_the_old_text_is_ignored() {
+    let mut editing = Editing::new(&"sigma\n".repeat(1000), (0, 0));
     editing.pressed(vec![chord(Key::F, Modifiers::COMMAND)]);
+    editing.find_waits = true;
     editing.frame(vec![Event::Text("sigma".into())]);
     assert!(editing.frame(Vec::new()).has("Searching…"), "a frame before the search ends");
+    let old = editing.coded().find_requests.clone();
+    testing::run_find(&old, editing.results.entry(None).or_default());
     editing.text.insert_str(0, "sigma ");
+    assert!(editing.frame(Vec::new()).has("Searching…"), "the result is of the old text");
+    editing.find_waits = false;
     let shot = editing.pressed(Vec::new());
-    assert!(shot.has("1 of 1000001"), "the count of the text as edited: {shot:?}");
+    assert!(shot.has("1 of 1001"), "the count of the text as edited: {shot:?}");
     let sections = shot.text_shape("sigma sigma").galley.job.sections.len();
     assert_eq!((sections, editing.selection), (3, (0, 5)));
-    assert!(editing.pressed(vec![press(Key::Enter)]).has("2 of 1000001"));
-    assert!(editing.pressed(vec![chord(Key::Enter, Modifiers::SHIFT)]).has("1 of 1000001"));
+    assert!(editing.pressed(vec![press(Key::Enter)]).has("2 of 1001"));
+    assert!(editing.pressed(vec![chord(Key::Enter, Modifiers::SHIFT)]).has("1 of 1001"));
 }
 
 #[test]
@@ -4182,7 +4221,8 @@ fn a_find_opened_with_a_selection_past_the_end_of_the_text_draws() {
         let draw = |ui: &mut Ui| {
             let ids = [Id::unique("find"), Id::unique("typed")];
             ui.memory_mut(|m| m.request_focus(ids[1]));
-            let _ = find(ui, ids, &text, &mut (4, 9), ui.max_rect(), false);
+            let _ =
+                find(ui, ids, &text, &mut (4, 9), ui.max_rect(), false, &FindResults::default());
         };
         screen.run(testing::input_at(screen.size, events), draw).0
     });

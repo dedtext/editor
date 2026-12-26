@@ -2,14 +2,13 @@
 
 use crate::tree;
 use std::ops::Range;
-use std::sync::{Arc, LazyLock, Mutex};
+use std::sync::{Arc, LazyLock};
 
 use egui::{
     Align2, CursorIcon, Id, Key, KeyboardShortcut, Modifiers, Order, Rect, Sense, Ui, Vec2,
 };
 use regex::Regex;
 use ropey::Rope;
-use work::{Job, Work};
 
 use super::Edits;
 use super::query::Query;
@@ -50,9 +49,9 @@ pub(super) struct Find {
     /// The bar box to focus once drawn.
     aim: Option<Id>,
     /// The search of the query.
-    pub(super) search: Option<Search>,
-    /// The replace of every match of a large text that runs off the frame.
-    replacing_all: Option<Replacing>,
+    search: Option<Pending<Search>>,
+    /// The replace of every match of a large text that the caller runs.
+    replacing_all: Option<Pending<ReplaceAll>>,
     /// The acts that wait for the search to end.
     pub(super) waiting: Vec<Act>,
     /// The char that the next search keeps its matches around.
@@ -68,22 +67,97 @@ pub(super) struct Find {
 /// A search counts every match, and keeps those around the selection, at most half of them before it. Tests keep fewer.
 pub(super) const MAX_MATCHES: usize = if cfg!(test) { 100 } else { 100_000 };
 
-/// A search of a snapshot of the text and its matches once they arrive from its `Work`.
-#[derive(Clone)]
-pub(super) struct Search {
+/// A search that the caller of a find runs off the frame.
+#[derive(Debug)]
+pub struct Search {
     query: Query,
     text: Rope,
-    /// Shared by the copies of the find state in egui memory, so that the last one dropped cancels it.
-    work: Arc<Mutex<Work<Found>>>,
-    found: Option<Found>,
+    /// The char that the matches are kept around.
+    around: usize,
 }
 
-/// A replace of every match of a snapshot of the text, and the text that its `Work` makes.
-#[derive(Clone)]
-struct Replacing {
+impl Search {
+    /// Searches the text until `cancelled`. The matches of a cancelled search are incomplete.
+    pub fn run(&self, cancelled: impl Fn() -> bool) -> Found {
+        matches(&self.query, &self.text, self.around, cancelled)
+    }
+}
+
+/// A replace of every match that the caller of a find runs off the frame.
+#[derive(Debug)]
+pub struct ReplaceAll {
+    query: Query,
+    replacement: String,
     text: Rope,
-    /// Shared by the copies of the find state in egui memory, so that the last one dropped cancels it.
-    work: Arc<Mutex<Work<Rope>>>,
+}
+
+impl ReplaceAll {
+    /// Writes the text with every match replaced, or none once `cancelled`.
+    pub fn run(&self, cancelled: impl Fn() -> bool) -> Option<Rope> {
+        replaced(&self.query, &self.replacement, &self.text, cancelled)
+    }
+}
+
+/// The work that the caller of a find runs off the frame.
+///
+/// A find repeats a request in every frame until its result arrives. The caller runs each `Arc` once, and cancels the
+/// run once a frame leaves the request out.
+#[derive(Debug, Clone, Default)]
+pub struct FindRequests {
+    pub search: Option<Arc<Search>>,
+    pub replace_all: Option<Arc<ReplaceAll>>,
+}
+
+/// The results of [`FindRequests`] and the request of each.
+///
+/// A find ignores a result whose request it has dropped.
+#[derive(Debug, Clone, Default)]
+pub struct FindResults {
+    pub search: Option<(Arc<Search>, Found)>,
+    /// The text is none where the run ended without one.
+    pub replace_all: Option<(Arc<ReplaceAll>, Option<Rope>)>,
+}
+
+/// Results are equal where they answer the same requests.
+impl PartialEq for FindResults {
+    fn eq(&self, other: &FindResults) -> bool {
+        fn same<A, T>(a: &Option<(Arc<A>, T)>, b: &Option<(Arc<A>, T)>) -> bool {
+            match (a, b) {
+                (Some((a, _)), Some((b, _))) => Arc::ptr_eq(a, b),
+                (None, None) => true,
+                _ => false,
+            }
+        }
+        same(&self.search, &other.search) && same(&self.replace_all, &other.replace_all)
+    }
+}
+
+/// A request whose result a find awaits or shows.
+struct Pending<T> {
+    request: Arc<T>,
+    /// The latest instance of the request's text.
+    ///
+    /// Comparing it with the same instance in the next frame is fast.
+    text: Rope,
+}
+
+impl<T> Clone for Pending<T> {
+    fn clone(&self) -> Pending<T> {
+        Pending { request: self.request.clone(), text: self.text.clone() }
+    }
+}
+
+impl<T> Pending<T> {
+    /// Whether `text` is the text of the request.
+    fn is_of(&self, text: &Rope) -> bool {
+        self.text.is_instance(text) || self.text == *text
+    }
+
+    /// Returns the result unless it is of another request.
+    fn result_in<'a, R>(&self, result: &'a Option<(Arc<T>, R)>) -> Option<&'a R> {
+        let (request, out) = result.as_ref()?;
+        Arc::ptr_eq(request, &self.request).then_some(out)
+    }
 }
 
 /// The most bytes of a text that Replace All replaces on the frame.
@@ -93,7 +167,7 @@ const REPLACE_ON_FRAME: usize = if cfg!(test) { 16 } else { 1 << 20 };
 
 /// The matches of a find query in a text.
 #[derive(Debug, Clone, Default)]
-pub(super) struct Found {
+pub struct Found {
     /// The query as a regular expression, or none while it is empty or invalid.
     regex: Option<Regex>,
     /// The chars of at most [`MAX_MATCHES`] nonempty matches in order.
@@ -159,46 +233,40 @@ const WINDOW: usize = if cfg!(test) { 64 } else { 16 << 20 };
 /// A match longer than this may be found shorter or not at all where it crosses that line break.
 const OVERLAP: usize = if cfg!(test) { 64 } else { 1 << 20 };
 
-/// Searches `text` for the query `query` with its toggles until `job` is cancelled.
+/// Searches `text` for the query `query` with its toggles until `cancelled`.
 ///
 /// Every match is counted, and at most [`MAX_MATCHES`] are kept, those around char `around` with at most half before it.
-fn matches(query: &Query, text: &Rope, around: usize, job: &Job<Found>) -> Found {
+fn matches(query: &Query, text: &Rope, around: usize, cancelled: impl Fn() -> bool) -> Found {
     let Some(regex) = query.pattern() else { return Found { wrong: true, ..Found::default() } };
     let (mut window, mut first, mut total) = (std::collections::VecDeque::new(), 0, 0);
     // The kept matches that start before `around`, and whether the matches after it fill what is kept.
     let (mut before, mut full) = (0, false);
     // Each match's chars, counted on from the last's in its window rather than from the window's start.
     let (mut part, mut byte, mut char) = (usize::MAX, 0, 0);
-    walk(
-        query,
-        &regex,
-        text,
-        || job.cancelled(),
-        |slice, start, m| {
-            total += 1;
-            if full {
-                return;
-            }
-            if part != start {
-                (part, byte, char) = (start, 0, text.byte_to_char(start));
-            }
-            let mut at = |to: usize| {
-                char += slice[byte..to].chars().count();
-                byte = to;
-                char
-            };
-            let chars = at(m.start)..at(m.end);
-            before += usize::from(chars.start < around);
-            window.push_back(chars);
-            if window.len() > MAX_MATCHES && before > MAX_MATCHES / 2 {
-                window.pop_front();
-                (before, first) = (before - 1, first + 1);
-            } else if window.len() > MAX_MATCHES {
-                window.pop_back();
-                full = true;
-            }
-        },
-    );
+    walk(query, &regex, text, &cancelled, |slice, start, m| {
+        total += 1;
+        if full {
+            return;
+        }
+        if part != start {
+            (part, byte, char) = (start, 0, text.byte_to_char(start));
+        }
+        let mut at = |to: usize| {
+            char += slice[byte..to].chars().count();
+            byte = to;
+            char
+        };
+        let chars = at(m.start)..at(m.end);
+        before += usize::from(chars.start < around);
+        window.push_back(chars);
+        if window.len() > MAX_MATCHES && before > MAX_MATCHES / 2 {
+            window.pop_front();
+            (before, first) = (before - 1, first + 1);
+        } else if window.len() > MAX_MATCHES {
+            window.pop_back();
+            full = true;
+        }
+    });
     let chars = Arc::new(Vec::from(window));
     Found { regex: Some(regex), chars, first, total, wrong: false }
 }
@@ -238,26 +306,25 @@ fn walk(
     }
 }
 
-/// Replaces every match of `query` in `text` with `replacement` unless `job` was cancelled.
-fn replaced(query: &Query, replacement: &str, text: &Rope, job: &Job<Rope>) -> Option<Rope> {
+/// Replaces every match of `query` in `text` with `replacement` unless `cancelled`.
+fn replaced(
+    query: &Query,
+    replacement: &str,
+    text: &Rope,
+    cancelled: impl Fn() -> bool,
+) -> Option<Rope> {
     let regex = query.pattern()?;
     let (mut out, mut shift, mut with) = (text.clone(), 0isize, String::new());
-    walk(
-        query,
-        &regex,
-        text,
-        || job.cancelled(),
-        |slice, start, m| {
-            with.clear();
-            query.expand(&regex, slice, m.start, replacement, &mut with);
-            let at = (start + m.start).saturating_add_signed(shift);
-            let chars = out.byte_to_char(at)..out.byte_to_char(at + m.len());
-            out.remove(chars.clone());
-            out.insert(chars.start, &with);
-            shift += with.len() as isize - m.len() as isize;
-        },
-    );
-    (!job.cancelled()).then_some(out)
+    walk(query, &regex, text, &cancelled, |slice, start, m| {
+        with.clear();
+        query.expand(&regex, slice, m.start, replacement, &mut with);
+        let at = (start + m.start).saturating_add_signed(shift);
+        let chars = out.byte_to_char(at)..out.byte_to_char(at + m.len());
+        out.remove(chars.clone());
+        out.insert(chars.start, &with);
+        shift += with.len() as isize - m.len() as isize;
+    });
+    (!cancelled()).then_some(out)
 }
 
 /// An action that a key or the bar performs on the text.
@@ -369,40 +436,39 @@ impl Find {
         acts
     }
 
-    /// Searches `text` for the query and restarts the search when either changed.
+    /// Looks up the matches in `results` and requests a new search when the query or `text` changed.
     ///
     /// A new search keeps the matches around char `caret`, or around the char that a step past them asks for.
-    pub(super) fn searched(
+    pub(super) fn searched<'a>(
         &mut self,
-        ctx: &egui::Context,
         text: &Rope,
         caret: usize,
-    ) -> Option<&Found> {
+        results: &'a FindResults,
+    ) -> Option<&'a Found> {
         // An empty query has no matches, so it shows them at once without a search.
         static NONE: LazyLock<Found> = LazyLock::new(Found::default);
         if self.query.text.is_empty() {
             self.search = None;
             return Some(&NONE);
         }
-        let query = self.query.clone();
-        let same = |s: &Search| s.query == query && (s.text.is_instance(text) || s.text == *text);
+        let same = |s: &Pending<Search>| s.request.query == self.query && s.is_of(text);
         match &mut self.search {
             Some(search) if same(search) && self.center.is_none() => search.text = text.clone(),
             _ => {
                 let around = self.center.take().unwrap_or(caret);
-                let (rope, sought) = (text.clone(), query.clone());
-                let work = Work::start(ctx, None, move |job| {
-                    job.send(matches(&sought, &rope, around, job));
-                    Ok(())
-                });
-                let (work, text) = (Arc::new(Mutex::new(work)), text.clone());
-                self.search = Some(Search { query, text, work, found: None });
+                let search = Search { query: self.query.clone(), text: text.clone(), around };
+                self.search = Some(Pending { request: Arc::new(search), text: text.clone() });
             }
         }
-        let search = self.search.as_mut()?;
-        let mut work = work::lock(&search.work);
-        search.found = work.take().pop().or(search.found.take());
-        search.found.as_ref()
+        self.search.as_ref()?.result_in(&results.search)
+    }
+
+    /// The work that the find still needs.
+    pub(super) fn requests(&self) -> FindRequests {
+        FindRequests {
+            search: self.search.as_ref().map(|s| s.request.clone()),
+            replace_all: self.replacing_all.as_ref().map(|r| r.request.clone()),
+        }
     }
 
     /// The splice that replaces the matches `at` of `text`.
@@ -556,16 +622,9 @@ impl Find {
             // A large text, or one whose search kept only some of its matches, is replaced off the frame.
             let small = starts && ends && text.len_bytes() <= REPLACE_ON_FRAME;
             if *act == Act::ReplaceAll && !small && found.total > 0 {
-                let (rope, query, with) =
-                    (text.clone(), self.query.clone(), self.replacement.clone());
-                let work = Work::start(ui.ctx(), None, move |job| {
-                    if let Some(out) = replaced(&query, &with, &rope, job) {
-                        job.send(out);
-                    }
-                    Ok(())
-                });
-                let work = Arc::new(Mutex::new(work));
-                self.replacing_all = Some(Replacing { text: text.clone(), work });
+                let (query, replacement) = (self.query.clone(), self.replacement.clone());
+                let request = Arc::new(ReplaceAll { query, replacement, text: text.clone() });
+                self.replacing_all = Some(Pending { request, text: text.clone() });
                 self.waiting = acts[n + 1..].to_vec();
                 break;
             }
@@ -613,21 +672,21 @@ impl Find {
         ui.ctx().request_repaint();
     }
 
-    /// Receives the text that a finished replace of every match wrote unless `text` changed since.
-    pub(super) fn replaced(&mut self, text: &Rope) -> Option<Rope> {
+    /// Ends a finished replace of every match and returns what it wrote unless `text` changed since.
+    pub(super) fn replaced(&mut self, text: &Rope, results: &FindResults) -> Option<Rope> {
         let replacing = self.replacing_all.as_ref()?;
-        if !replacing.text.is_instance(text) && replacing.text != *text {
+        if !replacing.is_of(text) {
             self.replacing_all = None;
             return None;
         }
-        let mut work = work::lock(&replacing.work);
-        let out = work.take().pop();
-        let ended = out.is_some() || work.end().is_some();
-        drop(work);
-        if ended {
-            self.replacing_all = None;
-        }
+        let out = replacing.result_in(&results.replace_all)?.clone();
+        self.replacing_all = None;
         out
+    }
+
+    /// Drops the search of a closed bar.
+    pub(super) fn rest(&mut self) {
+        self.search = self.search.take().filter(|_| self.open);
     }
 }
 

@@ -2809,6 +2809,8 @@ impl Root {
         extensions.containers.watch(ui.ctx(), &folder, doc, running, deadline);
         // The images of a notebook's outputs are lent out of the tab while its text is drawn.
         let mut cache = window.tabs.tab_mut(view).map(|tab| std::mem::take(&mut tab.views.images));
+        let find_results = window.tabs.tab_mut(view).map(|tab| tab.views.find.poll());
+        let find_results = find_results.unwrap_or_default();
         let Some(tab) = self.window.tabs.tab_by_id(view) else { return };
         let Some(doc) = self.window.tabs.doc_of(tab) else { return };
         let prior = tab.views.text.selection;
@@ -2849,7 +2851,7 @@ impl Root {
         };
         let editor =
             CodeEditor { reveal, renames, last_actions, scroll_to, ..self.code_editor(view, doc) };
-        let mut editor = editor;
+        let mut editor = CodeEditor { find_results, ..editor };
         let id = focus::code_view(view);
         if reveal.is_some() || focus {
             ui.memory_mut(|m| m.request_focus(id.with("code")));
@@ -2902,6 +2904,7 @@ impl Root {
         let all = all.and_then(|(band, _)| Some(Effect::NewUntitled(printed(band)?.text.into())));
         if let Some((tab, cache)) = window.tabs.tab_mut(view).zip(cache) {
             tab.views.images = cache;
+            tab.views.find.run(ui.ctx(), coded.find_requests.clone());
         }
         if let Some(text) = copied {
             window.shared.copy(ui.ctx(), clipboard::Content::Text(text), clipboard::OUTPUT.into());

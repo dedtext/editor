@@ -910,19 +910,21 @@ pub(super) fn view(
             super::lines::keys(ui, rules, (&mut text, &mut edits), selection);
         }
     }
+    let mut find_requests = super::FindRequests::default();
     let (found, current, reveal) = match &editor.found {
         Some(found) => (Arc::new(found.clone()), super::find::current(found, *selection), None),
         None => {
-            let (found, current, reveal, replaced, whole) =
-                find(ui, [id, id], &text, selection, rect, !typed);
-            if let Some(whole) = whole {
+            let results = &editor.find_results;
+            let finding = find(ui, [id, id], &text, selection, rect, !typed, results);
+            find_requests = finding.requests;
+            if let Some(whole) = finding.replaced {
                 (text, replaced_text) = (whole.clone(), Some(whole));
             }
-            for (bytes, with) in replaced {
+            for (bytes, with) in finding.edits {
                 let chars = text.byte_to_char(bytes.start)..text.byte_to_char(bytes.end);
                 put((&mut text, &mut edits), chars, &with);
             }
-            (found, current, reveal)
+            (finding.matches, finding.current, finding.reveal)
         }
     };
     // Only the editor's own bar draws matches as removals, since a caller that gives the matches draws its own bar.
@@ -1689,6 +1691,7 @@ pub(super) fn view(
         hovered_word,
         clicked,
         open,
+        find_requests,
         edits,
         replaced: replaced_text,
         lines: lines_on_screen,

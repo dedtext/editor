@@ -12,6 +12,7 @@ use egui::Ui;
 
 pub(crate) mod document;
 pub(crate) mod file;
+pub(crate) mod find;
 pub(crate) mod font;
 pub(crate) mod goto;
 pub(crate) mod hex;
@@ -144,6 +145,8 @@ type PreviewKey = (i32, Option<Kind>, FilePath);
 pub(crate) struct Views {
     /// The selection and the other state of its code view.
     pub(crate) text: TextView,
+    /// The searches of the find in its code or notebook.
+    pub(crate) find: find::FindRuns,
     /// The images that its document, paper or notebook shows.
     pub(crate) images: crate::media::images::Images,
     pub(crate) preview: PreviewSlot,

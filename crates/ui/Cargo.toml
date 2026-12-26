@@ -21,7 +21,6 @@ doctest = false
 [dependencies]
 editor-dissect = { workspace = true }
 editor-lex = { workspace = true }
-editor-work = { workspace = true }
 egui = { workspace = true }
 regex = { workspace = true }
 pulldown-cmark = { workspace = true }
