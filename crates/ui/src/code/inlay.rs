@@ -1,7 +1,7 @@
 //! Text that is drawn between the chars of a line.
 //!
-//! A server's hint is a pill, and the ghost of a completion or of a call's parameters is plain text in `subtle`. Each
-//! takes room before the char that it is drawn before, so that the chars keep their places in the text.
+//! A server's hint is a pill, and the ghost of a completion or of a call's parameters is plain text in `subtle`. The
+//! preview of a replacement is text that a diff adds. Each takes room before the char that it is drawn before, so that the chars keep their places in the text.
 //! The caret, a click and a selection therefore only ever reach real chars.
 
 use std::ops::Range;
@@ -40,6 +40,8 @@ pub(super) struct Phantom {
     pub(super) galley: Arc<Galley>,
     /// Whether it is a hint's pill rather than a ghost.
     pub(super) pill: bool,
+    /// Whether the phantom previews a replacement.
+    pub(super) replacement: bool,
     /// Whether the phantom goes on a row of its own under the line.
     pub(super) dropped: bool,
     /// Whether the phantom may drop below its line.
@@ -81,6 +83,7 @@ pub(super) fn phantoms(ui: &Ui, editor: &CodeEditor, chars: Range<usize>) -> Vec
             at: at - chars.start,
             galley,
             pill: false,
+            replacement: false,
             dropped: false,
             droppable: false,
             peek: false,
@@ -96,6 +99,7 @@ pub(super) fn phantoms(ui: &Ui, editor: &CodeEditor, chars: Range<usize>) -> Vec
                 at: at - chars.start,
                 galley,
                 pill: true,
+                replacement: false,
                 dropped: false,
                 droppable: *droppable && !peek,
                 peek: *peek,
@@ -106,6 +110,56 @@ pub(super) fn phantoms(ui: &Ui, editor: &CodeEditor, chars: Range<usize>) -> Vec
     let mut phantoms: Vec<Phantom> = ghosts.chain(pills).collect();
     phantoms.sort_by_key(|p| p.at);
     phantoms
+}
+
+/// Lays out the replacement `with` in `format` before the char `at` of a paragraph.
+pub(super) fn replacement(ui: &Ui, at: usize, with: String, format: TextFormat) -> Phantom {
+    let mut job = LayoutJob::default();
+    job.append(&with, 0.0, format);
+    Phantom {
+        at,
+        galley: ui.painter().layout_job(job),
+        pill: false,
+        replacement: true,
+        dropped: false,
+        droppable: false,
+        peek: false,
+        room: (0.0, 0.0),
+    }
+}
+
+/// Makes room in `job` for each of `replacements` that fits.
+///
+/// The text after a replacement can wrap onto another row. A replacement is dropped where a wrap would split the
+/// replacement from its match, or where the last row has no room for it.
+pub(super) fn settle(ui: &Ui, replacements: &mut Vec<Phantom>, job: &mut LayoutJob, text: &str) {
+    let (wrap, len) = (job.wrap.max_width, text.chars().count());
+    while !replacements.is_empty() {
+        let mut led = job.clone();
+        lead(&mut led, text, replacements);
+        if wrap.is_finite() {
+            let galley = ui.fonts_mut(|f| f.layout_job(led.clone()));
+            let starts: Vec<usize> = (galley.rows.iter())
+                .scan(0, |next, row| {
+                    let start = *next;
+                    *next += row.char_count_including_newline().0;
+                    Some(start)
+                })
+                .collect();
+            let right = galley.rows.last().map_or(0.0, |row| row.rect().right());
+            let full = right + trailing(replacements, len) > wrap;
+            let count = replacements.len();
+            replacements.retain(|p| match p.at < len {
+                true => p.at == 0 || starts.binary_search(&p.at).is_err(),
+                false => !full,
+            });
+            if replacements.len() < count {
+                continue;
+            }
+        }
+        *job = led;
+        return;
+    }
 }
 
 /// Lays out a hint's `label` in the colors of `ink` and of the language `lang`.
@@ -197,7 +251,7 @@ pub(super) fn rooms(ui: &Ui, phantoms: &mut [Phantom], job: &LayoutJob, text: &s
 /// the hints that come first, such as a name's type before the hints inside the name's value. The paragraph's first pill is never given up. Where the first pill does not
 /// fit, the pill drops below the line and the paragraph's other pills go. A dropped hint is then never read next to the
 /// hints in the line. A ghost that still does not fit is not drawn, since a ghost that wraps would push the text after the caret onto another row. `base` is the paragraph laid out `wrap` wide
-/// without the phantoms, of which `len` chars come before the newline.
+/// with room only for the replacements, of which `len` chars come before the newline.
 pub(super) fn fit(phantoms: &mut Vec<Phantom>, base: &Galley, wrap: f32, len: usize) {
     let mut start = 0;
     for (n, placed) in base.rows.iter().enumerate() {
@@ -205,7 +259,8 @@ pub(super) fn fit(phantoms: &mut Vec<Phantom>, base: &Galley, wrap: f32, len: us
         let end = start + placed.char_count_excluding_newline().0;
         let on = |p: &Phantom| (start..end).contains(&p.at) || last && p.at >= end.min(len);
         loop {
-            let inline = phantoms.iter().filter(|p| on(p) && !p.dropped);
+            let roomy = |p: &Phantom| p.replacement && p.at < len;
+            let inline = phantoms.iter().filter(|p| on(p) && !p.dropped && !roomy(p));
             let width = placed.rect().right() + inline.map(Phantom::width).sum::<f32>();
             if width <= wrap {
                 break;
@@ -222,7 +277,9 @@ pub(super) fn fit(phantoms: &mut Vec<Phantom>, base: &Galley, wrap: f32, len: us
                 } else {
                     phantoms.remove(rightmost);
                 }
-            } else if let Some(ghost) = phantoms.iter().position(|p| on(p) && !p.pill) {
+            } else if let Some(ghost) =
+                phantoms.iter().position(|p| on(p) && !p.pill && !p.replacement)
+            {
                 phantoms.remove(ghost);
             } else {
                 break;
@@ -361,7 +418,7 @@ fn at_left(
     PlacedPhantom { rect, galley: phantom.galley.clone(), pill: phantom.pill, mark, shade: None }
 }
 
-/// Paints each placed phantom, a pill through [`crate::pill::inlay`] and a ghost as plain text.
+/// Paints each placed phantom, using [`crate::pill::inlay`] for a pill.
 pub(super) fn draw(ui: &Ui, painter: &egui::Painter, placed: Vec<PlacedPhantom>) {
     let t = theme(ui);
     for PlacedPhantom { rect, galley, pill, mark, shade } in placed {

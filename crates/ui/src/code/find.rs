@@ -160,6 +160,38 @@ impl<T> Pending<T> {
     }
 }
 
+/// The bytes on either side of a match that a preview of its replacement reads.
+const CONTEXT: usize = 4096;
+
+/// The replacement that the text previews after each match.
+pub(super) struct Preview {
+    query: Query,
+    regex: Option<Regex>,
+    replacement: String,
+}
+
+impl Preview {
+    /// Expands the replacement of the match at the chars `chars` of `text`.
+    ///
+    /// A line break in the replacement becomes a space.
+    /// Only [`CONTEXT`] bytes of a long line are read, so that a frame never copies the whole of it.
+    pub(super) fn of(&self, text: &Rope, chars: &Range<usize>) -> String {
+        let regex = self.regex.as_ref().filter(|_| self.query.regex);
+        let Some(regex) = regex.filter(|_| chars.end <= text.len_chars()) else {
+            return self.replacement.clone();
+        };
+        let (start, end) = (text.char_to_byte(chars.start), text.char_to_byte(chars.end));
+        let from = text.byte_to_char(start.saturating_sub(CONTEXT));
+        let to = text.byte_to_char((end + CONTEXT).min(text.len_bytes()));
+        let from = from.max(text.line_to_char(text.char_to_line(chars.start)));
+        let to = to.min(text.line_to_char(text.char_to_line(chars.end) + 1)).max(chars.end);
+        let (around, mut out) = (String::from(text.slice(from..to)), String::new());
+        let at = start - text.char_to_byte(from);
+        self.query.expand(regex, &around, at, &self.replacement, &mut out);
+        out.replace("\r\n", " ").replace(['\r', '\n'], " ")
+    }
+}
+
 /// The most bytes of a text that Replace All replaces on the frame.
 ///
 /// A larger text is replaced off the frame. The tests replace on the frame only a text of a few bytes.
@@ -358,9 +390,14 @@ impl Find {
         crate::window_memory::store(ui.ctx(), id.with("find"), self);
     }
 
-    /// Whether the bar shows its replace row, so that the text draws each match as text that a replace removes.
-    pub(super) fn removes(&self) -> bool {
-        self.open && self.replacing
+    /// Returns what the text previews while the bar shows its replace row.
+    pub(super) fn preview(&self, results: &FindResults) -> Option<Preview> {
+        let found = self.search.as_ref().and_then(|search| search.result_in(&results.search));
+        (self.open && self.replacing).then(|| Preview {
+            query: self.query.clone(),
+            regex: found.and_then(|found| found.regex.clone()),
+            replacement: self.replacement.clone(),
+        })
     }
 
     /// Handles the find keys while the bar or the editor `typed` has focus.

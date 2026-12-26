@@ -14,7 +14,7 @@ use rows::{BandEnd, ChangedRow, Chip, RowParts, Rows};
 use crate::Theme;
 use crate::code::Explanation;
 use egui::epaint::{RectShape, StrokeKind};
-use egui::text::CCursor;
+use egui::text::{ByteIndex, CCursor, LayoutJob};
 use egui::text_selection::text_cursor_state::{
     ccursor_next_word, ccursor_previous_word, cursor_rect, is_word_char,
 };
@@ -483,8 +483,8 @@ struct Lines<'a> {
     runs: &'a dyn Runs,
     found: &'a [Range<usize>],
     current: Option<usize>,
-    /// Whether the replace row of the bar is open.
-    removing: bool,
+    /// The preview of the replacement while the replace row of the bar is open.
+    preview: Option<&'a super::find::Preview>,
     linked: Option<&'a Range<usize>>,
     /// The side in a conflict of each line from line `from`.
     sides: &'a [Option<Side>],
@@ -583,7 +583,7 @@ impl Lines<'_> {
         let editor = CodeEditor { regions: Arc::new(regions.collect()), ..CodeEditor::default() };
         let marked = (&found[..], current, linked.as_ref());
         let mut job = colored(self.ui, self.id, &slice, (&editor, &tokens), marked, &[side]);
-        if self.removing {
+        if self.preview.is_some() {
             let byte = |at: usize| byte_at(&slice, at);
             for m in &found {
                 super::restyle(&mut job, byte(m.start)..byte(m.end), |format| {
@@ -609,14 +609,19 @@ impl Lines<'_> {
             pointing[range].fill(true);
         }
         // A hint at the end of the line belongs to its last paragraph, since no other paragraph starts at the newline.
-        let mut phantoms =
-            inlay::phantoms(self.ui, self.editor, chars..chars + len + usize::from(last));
+        let places = chars..chars + len + usize::from(last);
+        let mut phantoms = self.replacements(places.clone(), &job, &slice);
+        inlay::settle(self.ui, &mut phantoms, &mut job, &slice);
+        phantoms.extend(inlay::phantoms(self.ui, self.editor, places));
+        // A replacement stays before a hint at the same char, next to the match that it replaces.
+        phantoms.sort_by_key(|p| p.at);
         inlay::rooms(self.ui, &mut phantoms, &job, &slice);
         if !phantoms.is_empty() && wrap.is_finite() {
             let base = self.ui.fonts_mut(|f| f.layout_job(job.clone()));
             inlay::fit(&mut phantoms, &base, wrap, len);
         }
-        inlay::lead(&mut job, &slice, &phantoms);
+        let others: Vec<_> = phantoms.iter().filter(|p| !p.replacement).cloned().collect();
+        inlay::lead(&mut job, &slice, &others);
         let galley = self.ui.fonts_mut(|f| f.layout_job(job));
         let dropped = match phantoms.iter().any(|p| p.dropped) {
             true => galley.rows.last().map_or(0.0, |row| row.rect().height()),
@@ -651,6 +656,36 @@ impl Lines<'_> {
             above,
             row: 0,
         }
+    }
+
+    /// Previews the replacement of each match that ends in the chars `places` of the text.
+    ///
+    /// The chars are `slice` in the format of `job`.
+    fn replacements(
+        &self,
+        places: Range<usize>,
+        job: &LayoutJob,
+        slice: &str,
+    ) -> Vec<inlay::Phantom> {
+        let Some(preview) = self.preview else { return Vec::new() };
+        let t = theme(self.ui);
+        let first = self.found.partition_point(|m| m.end < places.start);
+        let candidates = self.found[first..].iter().take_while(|m| m.start < places.end);
+        candidates
+            .filter_map(|m| {
+                // A match that takes in the line break shows its replacement before the break.
+                let broken = self.text.get_char(m.end.checked_sub(1)?) == Some('\n');
+                let at = m.end - usize::from(broken);
+                let with = places.contains(&at).then(|| preview.of(self.text, m))?;
+                let byte = byte_at(slice, (at - places.start).saturating_sub(1));
+                let section = job.sections.iter().find(|s| s.byte_range.contains(&ByteIndex(byte)));
+                let mut format = section.or(job.sections.last())?.format.clone();
+                format.strikethrough = Stroke::NONE;
+                super::addition(&t, &mut format);
+                (!with.is_empty())
+                    .then(|| inlay::replacement(self.ui, at - places.start, with, format))
+            })
+            .collect()
     }
 
     /// The row that char `at` is on.
@@ -927,9 +962,12 @@ pub(super) fn view(
             (finding.matches, finding.current, finding.reveal)
         }
     };
-    // Only the editor's own bar draws matches as removals, since a caller that gives the matches draws its own bar.
+    // Only the editor's own bar previews its replacement, since a caller that gives the matches draws its own bar.
     // It is read after the find takes this frame's keys.
-    let removing = editor.found.is_none() && super::find::Find::load(ui, id).removes();
+    let preview = match &editor.found {
+        Some(_) => None,
+        None => super::find::Find::load(ui, id).preview(&editor.find_results),
+    };
     // The name Cmd is held over, as the last frame found it, since the text is laid out before the pointer is placed.
     let linked: Option<Range<usize>> = ui.data(|d| d.get_temp(id.with("linked"))).flatten();
     let line_sides = Vec::new();
@@ -953,7 +991,7 @@ pub(super) fn view(
         runs,
         found: &found,
         current,
-        removing,
+        preview: preview.as_ref(),
         linked: linked.as_ref(),
         sides: &line_sides,
         from: 0,

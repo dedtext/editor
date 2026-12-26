@@ -2573,6 +2573,76 @@ fn replace_changes_the_selected_match_and_selects_the_next_and_replace_all_every
     assert_eq!(editing.text, "tau = tau * taus");
 }
 
+/// Opens the replace row over `editing` for `query` and types `with` into it.
+fn replacing(editing: &mut Editing, query: &str, with: &str) -> Screenshot {
+    let replace = chord(Key::F, Modifiers::COMMAND | Modifiers::ALT);
+    editing.pressed(vec![replace.clone()]);
+    editing.pressed(vec![chord(Key::A, Modifiers::COMMAND)]);
+    editing.pressed(vec![Event::Text(query.into())]);
+    editing.pressed(vec![replace]);
+    editing.pressed(vec![Event::Text(with.into())])
+}
+
+/// Locates every `with` that `shot` previews as a replacement.
+fn previews(shot: &Screenshot, with: &str) -> Vec<Rect> {
+    let added = Theme::dark().added_text();
+    let found = shot.texts.iter().filter(|text| text.text == with && text.color == added);
+    found.map(|text| text.rect).collect()
+}
+
+#[test]
+fn each_match_previews_its_replacement_after_it_until_the_find_closes() {
+    let text = "sigma = sigma";
+    let mut editing = Editing::new(text, (0, 0));
+    let shot = replacing(&mut editing, "sigma", "tau");
+    let boxes = previews(&shot, "tau");
+    assert_eq!(boxes.len(), 2, "{shot:?}");
+    let line = shot.text_shape(text);
+    let glyph = |at: usize| line.galley.rows[0].glyphs[at].logical_rect();
+    let touches = |a: f32, b: f32| (a - b).abs() < 1.0;
+    assert!(touches(boxes[0].left(), line.pos.x + glyph(4).right()), "{boxes:?}");
+    assert!(touches(boxes[0].right(), line.pos.x + glyph(5).left()), "{boxes:?}");
+    assert!(touches(boxes[1].left(), line.pos.x + glyph(12).right()), "{boxes:?}");
+    assert_eq!(editing.text, text);
+    let shot = editing.pressed(vec![press(Key::Escape)]);
+    assert!(previews(&shot, "tau").is_empty(), "{shot:?}");
+}
+
+#[test]
+fn a_previewed_replacement_fills_in_the_groups_of_a_regular_expression() {
+    let mut editing = Editing::new("x = 1\npen_id = 1", (0, 0));
+    replacing(&mut editing, r"^(\w+)_id", "$1.id");
+    let shot = editing.click(".*");
+    assert_eq!(previews(&shot, "pen.id").len(), 1, "{shot:?}");
+}
+
+#[test]
+fn a_match_of_a_line_break_previews_its_replacement_at_the_end_of_its_line() {
+    let mut editing = Editing::new("ab\ncd", (0, 0));
+    replacing(&mut editing, r"b\n", "-");
+    let shot = editing.click(".*");
+    let boxes = previews(&shot, "-");
+    assert_eq!(boxes.len(), 1, "{shot:?}");
+    assert!((boxes[0].center().y - shot.find("ab").rect.center().y).abs() < 1.0, "{boxes:?}");
+}
+
+#[test]
+fn a_previewed_replacement_in_a_full_row_wraps_the_words_after_it() {
+    let text = "pen ".repeat(40);
+    let mut editing = Editing::on(Screen::new(vec2(400.0, 400.0)), &text, (0, 0));
+    editing.frame(Vec::new());
+    editing.screen.ctx.memory_mut(|m| m.request_focus(editing.id));
+    let before = editing.frame(Vec::new()).text_shape(&text).galley.rows.len();
+    let shot = replacing(&mut editing, "pen", "pencil");
+    let line = shot.text_shape(&text);
+    let boxes = previews(&shot, "pencil");
+    assert!(line.galley.rows.len() > before);
+    assert_eq!(boxes.len(), 40);
+    let right = 400.0;
+    assert!(boxes.iter().all(|b| b.right() <= right), "{boxes:?}");
+    assert!(boxes.windows(2).all(|pair| !pair[0].shrink(1.0).intersects(pair[1])), "{boxes:?}");
+}
+
 #[test]
 fn an_edit_during_a_search_starts_it_again_and_the_result_of_the_old_text_is_ignored() {
     let mut editing = Editing::new(&"sigma\n".repeat(1000), (0, 0));
