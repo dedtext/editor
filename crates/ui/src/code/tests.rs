@@ -646,6 +646,107 @@ fn a_document_sets_its_code_in_and_colors_as_python_only_the_code_fenced_as_pyth
     assert!(indented.pos.x > prose.pos.x + 20.0, "the block is not set in from the prose");
 }
 
+/// The left edge, top and bottom of each block quote's bar.
+fn quote_bars(shot: &Screenshot) -> Vec<(f32, f32, f32)> {
+    let bars = shot.rects().filter(|rect| rect.rect.width() == QUOTE_BAR);
+    bars.map(|bar| (bar.rect.left(), bar.rect.top(), bar.rect.bottom())).collect()
+}
+
+#[test]
+fn a_block_quote_is_muted_and_set_in_past_one_bar_beside_all_of_its_paragraphs() {
+    let shot = read("Before.\n\n> One.\n>\n> Two.\n\nAfter.");
+    let [before, one, two, after] = &shot.texts[..] else { panic!("four texts") };
+    let [(left, top, bottom)] = quote_bars(&shot)[..] else { panic!("one bar") };
+    assert_eq!((left, one.pos.x, two.pos.x), (before.pos.x, left + 14.0, left + 14.0));
+    assert!(before.pos.y < top && top <= one.pos.y, "{top}");
+    assert!(two.pos.y < bottom && bottom < after.pos.y, "{bottom}");
+    assert_eq!((one.color, after.color), (Theme::dark().muted, before.color));
+}
+
+#[test]
+fn block_quotes_apart_have_a_bar_each_and_a_nested_one_has_a_bar_past_the_outer() {
+    assert_eq!(quote_bars(&read("> One.\n\nBetween.\n\n> Two.")).len(), 2);
+    let mut bars = quote_bars(&read("> Outer.\n>\n> > Inner.\n>\n> Outer again."));
+    bars.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let [outer, inner] = bars[..] else { panic!("two bars") };
+    assert_eq!(inner.0, outer.0 + 14.0);
+    assert!(outer.1 < inner.1 && inner.2 < outer.2, "{outer:?} {inner:?}");
+}
+
+#[test]
+fn a_block_quote_in_an_item_leaves_the_bullet_outside_its_bar_and_one_around_a_list_does_not() {
+    let shot = read("- > Quoted.");
+    assert!(shot.find("•").pos.x < quote_bars(&shot)[0].0);
+    assert!(quote_bars(&shot)[0].0 < shot.find("Quoted.").pos.x);
+    let shot = read("> - Item.");
+    assert!(quote_bars(&shot)[0].0 < shot.find("•").pos.x);
+}
+
+#[test]
+fn a_fenced_block_in_a_quote_has_its_panel_past_the_bar() {
+    let shot = read("> ```\n> make\n> ```");
+    let panel = shot.rects().find(|rect| rect.fill == Theme::dark().panel()).expect("a panel");
+    assert_eq!(panel.rect.left(), quote_bars(&shot)[0].0 + 14.0);
+}
+
+/// Lists the colors of the bars of block quotes.
+fn bar_colors(shot: &Screenshot) -> Vec<Color32> {
+    shot.rects().filter(|rect| rect.rect.width() == QUOTE_BAR).map(|bar| bar.fill).collect()
+}
+
+#[test]
+fn an_alert_has_a_title_and_a_bar_in_the_color_of_its_kind_over_words_that_are_not_muted() {
+    let t = Theme::dark();
+    let kinds = [
+        ("NOTE", "Note", t.accent),
+        ("tip", "Tip", t.success),
+        ("IMPORTANT", "Important", t.accent),
+        ("WARNING", "Warning", t.warn),
+        ("CAUTION", "Caution", t.danger),
+    ];
+    for (tag, title, color) in kinds {
+        let shot = read(&format!("> [!{tag}]\n> Words."));
+        let [heading, words] = &shot.texts[..] else { panic!("two texts for {tag}") };
+        assert!(heading.text.ends_with(title), "{heading:?}");
+        assert_eq!((heading.color, words.color), (color, t.text), "{tag}");
+        assert_eq!((heading.pos.x, bar_colors(&shot)), (words.pos.x, vec![color]), "{tag}");
+    }
+}
+
+#[test]
+fn a_tag_of_an_unknown_kind_or_with_words_after_it_stays_in_a_plain_quote() {
+    for text in ["> [!SPOILER]\n> Words.", "> [!NOTE] Words."] {
+        let shot = read(text);
+        assert!(shot.texts[0].text.starts_with("[!"), "{shot:?}");
+        assert_eq!(bar_colors(&shot), [Theme::dark().line]);
+    }
+}
+
+#[test]
+fn a_plain_quote_in_an_alert_is_muted_and_the_words_after_it_are_not() {
+    let shot = read("> [!NOTE]\n> Before.\n>\n> > Quoted.\n>\n> After.");
+    let t = Theme::dark();
+    let colors = ["Before.", "Quoted.", "After."].map(|words| shot.find(words).color);
+    assert_eq!(colors, [t.text, t.muted, t.text]);
+}
+
+#[test]
+fn a_cards_document_sets_an_alerts_title_at_the_size_of_its_words() {
+    let shot = draw_pane(|ui| document(ui, "> [!WARNING]\n> Words."));
+    let sizes = shot.texts.iter().map(|text| {
+        let sections = &shot.text_shape(&text.text).galley.job.sections;
+        sections.iter().map(|section| section.format.font_id.size).collect::<Vec<_>>()
+    });
+    assert_eq!(sizes.collect::<Vec<_>>(), [vec![HINT, HINT], vec![HINT]]);
+}
+
+#[test]
+fn a_blockquote_of_raw_html_is_drawn_as_a_quote() {
+    let shot = read("<blockquote>Quoted.</blockquote>\n\nAfter.");
+    assert_eq!(quote_bars(&shot).len(), 1);
+    assert_eq!(shot.find("Quoted.").pos.x, shot.find("After.").pos.x + 14.0);
+}
+
 #[test]
 fn a_markdown_file_rules_its_first_two_heading_levels_and_a_notebook_cell_only_its_first() {
     let text = "# Title\n\n## Section\n\n### Part\n\nBody.";

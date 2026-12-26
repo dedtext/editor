@@ -70,7 +70,9 @@ glyphs! {
     pub(crate) HOURGLASS_LOW = "\u{ef04}";
     pub(crate) HOURGLASS_MEDIUM = "\u{ef05}";
     pub IMAGE = "\u{e2ca}";
+    pub(crate) INFO = "\u{e2ce}";
     pub KEY = "\u{e2d6}";
+    pub(crate) LIGHTBULB = "\u{e2dc}";
     pub LINE_SEGMENT = "\u{e6d2}";
     pub LIST = "\u{e2f0}";
     pub LOCK_SIMPLE = "\u{e308}";
@@ -109,6 +111,7 @@ glyphs! {
     pub TRASH = "\u{e4a6}";
     pub(crate) WARNING = "\u{e4e0}";
     pub(crate) WARNING_CIRCLE = "\u{e4e2}";
+    pub(crate) WARNING_OCTAGON = "\u{e4e4}";
     pub WRENCH = "\u{e5d4}";
     pub X = "\u{e4f6}";
     pub X_CIRCLE = "\u{e4f8}";

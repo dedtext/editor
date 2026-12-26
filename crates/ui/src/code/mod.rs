@@ -1317,6 +1317,9 @@ pub fn cell_heading_row(level: u8) -> f32 {
 /// An indented block is always set in by four columns on no ground. Where the whole block is a fence, such as a fence
 /// that a tab sets in, it is that fenced block instead.
 ///
+/// A block quote is muted and set in past one bar, as tall as all of its parts. One that starts with a tag such as
+/// `[!NOTE]` is an alert, whose title and bar are in the color of its kind and whose words are not muted.
+///
 /// A link is in the accent and underlined. A click on one to a web address opens it, and [`Document::show`] gives any
 /// other target to its caller, such as a file in the document's folder.
 pub struct Document {
@@ -1372,7 +1375,41 @@ struct Part {
     summary: Option<(usize, bool)>,
     /// The folds around the part.
     within: Vec<usize>,
+    /// The block quotes around the part, outermost first.
+    quotes: Vec<Quote>,
+    /// The left edge of its ground or hairline.
+    edge: f32,
 }
+
+/// A block quote around a part.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Quote {
+    id: usize,
+    /// The count of lists around it.
+    depth: usize,
+    /// The left edge of its bar.
+    bar: f32,
+    /// The kind of alert that it is, or `None` for a plain quote.
+    alert: Option<pulldown_cmark::BlockQuoteKind>,
+}
+
+/// Picks the glyph, title and color of an alert.
+fn alert_face(
+    t: &Theme,
+    kind: pulldown_cmark::BlockQuoteKind,
+) -> (&'static str, &'static str, Color32) {
+    use pulldown_cmark::BlockQuoteKind;
+    match kind {
+        BlockQuoteKind::Note => (crate::icon::INFO, "Note", t.accent),
+        BlockQuoteKind::Tip => (crate::icon::LIGHTBULB, "Tip", t.success),
+        BlockQuoteKind::Important => (crate::icon::WARNING_CIRCLE, "Important", t.accent),
+        BlockQuoteKind::Warning => (crate::icon::WARNING, "Warning", t.warn),
+        BlockQuoteKind::Caution => (crate::icon::WARNING_OCTAGON, "Caution", t.danger),
+    }
+}
+
+/// The width of the bar at the left of a block quote.
+const QUOTE_BAR: f32 = 3.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 enum PartLook {
@@ -1554,6 +1591,16 @@ impl Document {
         self.drawn.clear();
         // Whether each fold is open, which its summary notes before the parts in it.
         let mut open = Vec::new();
+        // The quotes around the part drawn last, each with the height that its bar starts at.
+        let mut bars: Vec<(Quote, f32)> = Vec::new();
+        let left = ui.cursor().min.x;
+        let end_bar = |ui: &Ui, (quote, top): (Quote, f32)| {
+            let bottom = ui.cursor().min.y - ui.spacing().item_spacing.y;
+            let at = pos2(left + quote.bar, top);
+            let bar = Rect::from_min_max(at, pos2(at.x + QUOTE_BAR, bottom));
+            let color = quote.alert.map_or(t.line, |kind| alert_face(&t, kind).2);
+            ui.painter().rect_filled(bar, 0.0, color);
+        };
         for (index, part) in parts.iter_mut().enumerate() {
             if part.within.iter().any(|&fold| !open.get(fold).copied().unwrap_or(true)) {
                 self.drawn.mark(ui.cursor().min.y, part.line);
@@ -1566,8 +1613,12 @@ impl Document {
                 // Both carets take the same bytes, so the bullet's one section still covers its text.
                 part.bullet.iter_mut().for_each(|bullet| bullet.text = caret.to_string());
             }
+            let shared = bars.iter().zip(&part.quotes).take_while(|((a, _), b)| a == *b).count();
+            bars.drain(shared..).for_each(|bar| end_bar(ui, bar));
             ui.add_space(part.space);
-            self.drawn.mark(ui.cursor().min.y, part.line);
+            let top = ui.cursor().min.y;
+            bars.extend(part.quotes[shared..].iter().map(|&quote| (quote, top)));
+            self.drawn.mark(top, part.line);
             let (size, _) = match part.size {
                 Some(size) => size,
                 None => *part.size.insert((part.estimate(width), false)),
@@ -1599,7 +1650,8 @@ impl Document {
             }
             if part.look == PartLook::Rule {
                 let (rect, _) = ui.allocate_exact_size(vec2(width, 1.0), Sense::hover());
-                ui.painter().hline(rect.x_range(), rect.center().y, Stroke::new(1.0, t.line));
+                let across = rect.left() + part.edge..=rect.right();
+                ui.painter().hline(across, rect.center().y, Stroke::new(1.0, t.line));
                 part.size = Some((rect.size(), true));
                 continue;
             }
@@ -1613,10 +1665,11 @@ impl Document {
                 PartLook::Ruled { .. } => {
                     let y = rect.bottom() - 0.5;
                     let stroke = Stroke::new(1.0, t.line);
-                    ui.painter().hline(rect.left()..=rect.left() + width, y, stroke);
+                    ui.painter().hline(rect.left() + part.edge..=rect.left() + width, y, stroke);
                 }
                 PartLook::Fenced { .. } => {
-                    ui.painter().rect_filled(rect, t.radius, t.panel());
+                    let ground = rect.with_min_x(rect.left() + part.edge);
+                    ui.painter().rect_filled(ground, t.radius, t.panel());
                 }
                 PartLook::Rule => {}
             }
@@ -1642,6 +1695,7 @@ impl Document {
                 }
             }
         }
+        bars.into_iter().for_each(|bar| end_bar(ui, bar));
         let end = self.text.matches('\n').count() + 1;
         self.drawn.mark(ui.cursor().min.y, end);
         let target = clicked?;
@@ -1812,6 +1866,9 @@ struct Reader {
     row_break: bool,
     /// The blocks of raw HTML around the part being read.
     blocks: Vec<(&'static str, Align)>,
+    /// The block quotes around the part being read, and the count of quotes read so far.
+    quotes: Vec<Quote>,
+    quote_count: usize,
     /// The folds of `<details>` around the part being read.
     folds: Vec<Fold>,
     /// The count of folds read so far.
@@ -1904,11 +1961,40 @@ impl Reader {
         self.push(ui, prose, part);
     }
 
-    /// Adds `part` in the alignment and folds around it.
+    /// Starts a block quote inside the lists and quotes around it.
+    ///
+    /// The title of an `alert` is its first part.
+    fn quote(&mut self, ui: &Ui, prose: &Prose, alert: Option<pulldown_cmark::BlockQuoteKind>) {
+        let depth = self.lists.len();
+        let lists = (prose.step * prose.size).round() * depth as f32;
+        let bar = lists + prose.size * self.quotes.len() as f32;
+        self.quotes.push(Quote { id: self.quote_count, depth, bar, alert });
+        self.quote_count += 1;
+        let Some(kind) = alert else { return };
+        let t = theme(ui);
+        let (glyph, title, color) = alert_face(&t, kind);
+        let format = |family| TextFormat {
+            line_height: prose.line(prose.size),
+            ..TextFormat::simple(FontId::new(prose.size, family), color)
+        };
+        self.job.append(glyph, 0.0, format(theme::icons()));
+        self.job.append(title, t.gap, format(theme::semibold()));
+        self.end(ui, prose, None);
+        // The words under the title are as near to it as those under a heading are.
+        self.pending.1 = Some("heading");
+    }
+
+    /// Adds `part` in the alignment, quotes and folds around it.
     ///
     /// A fold whose first part is not its summary gets the summary "Details" first, as a browser gives it.
     fn push(&mut self, ui: &Ui, prose: &Prose, mut part: Part) {
         part.align = self.blocks.last().map_or(Align::Min, |(_, align)| *align);
+        // A quote that starts inside an item leaves the item's bullet outside its bar.
+        let around_bullet = self.quotes.iter().filter(|q| q.depth < self.lists.len()).count();
+        part.indent += prose.size * around_bullet as f32;
+        part.lead += prose.size * self.quotes.len() as f32;
+        part.edge = self.quotes.last().map_or(0.0, |quote| quote.bar + prose.size);
+        part.quotes = self.quotes.clone();
         if std::mem::take(&mut self.summarizing)
             && let Some(fold) = self.folds.last_mut()
         {
@@ -1990,7 +2076,9 @@ fn parse(ui: &Ui, text: &str, prose: &Prose) -> Vec<Part> {
     // The byte that the events of the part being read start at, the furthest byte that an event started at, and the
     // count of parts that have their line.
     let (mut first, mut read, mut lined) = (None::<usize>, 0, 0);
-    let events = pulldown_cmark::Parser::new_ext(text, pulldown_cmark::Options::ENABLE_TABLES);
+    use pulldown_cmark::Options;
+    let options = Options::ENABLE_TABLES | Options::ENABLE_GFM;
+    let events = pulldown_cmark::Parser::new_ext(text, options);
     for (event, range) in events.into_offset_iter() {
         // A part that the event before pushed starts on the line where the part's first event did.
         let line = line_at(first.unwrap_or(read));
@@ -2124,10 +2212,12 @@ fn parse(ui: &Ui, text: &str, prose: &Prose) -> Vec<Part> {
                 let line = prose
                     .line(em)
                     .map(|line| if size == em { line } else { (size * 1.25).round() });
+                let quoted = r.quotes.last().is_some_and(|quote| quote.alert.is_none());
+                let color = if quoted { t.muted } else { t.text };
                 let mut format = TextFormat {
                     line_height: line,
                     italics: slanted > 0,
-                    ..TextFormat::simple(FontId::new(size, family), t.text)
+                    ..TextFormat::simple(FontId::new(size, family), color)
                 };
                 let start = r.job.text.chars().count();
                 if code && prose.inline {
@@ -2216,6 +2306,14 @@ fn parse(ui: &Ui, text: &str, prose: &Prose) -> Vec<Part> {
                     }
                     let new_line = std::mem::take(&mut r.row_break) && !r.row.is_empty();
                     r.row.extend(image.take().map(|image| image::DocImage { new_line, ..image }));
+                }
+                Event::Start(Tag::BlockQuote(alert)) => {
+                    r.break_block(ui, prose);
+                    r.quote(ui, prose, alert);
+                }
+                Event::End(TagEnd::BlockQuote(_)) => {
+                    r.break_block(ui, prose);
+                    r.quotes.pop();
                 }
                 Event::Start(Tag::List(start)) => {
                     // An item's text before its own list is a part of its own, set in at the item's depth.

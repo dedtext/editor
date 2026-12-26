@@ -8,6 +8,7 @@
 //! - `<video>` and `<audio>` are a clip that their `src` or their first `<source>` names, and their words are dropped;
 //! - `<details>` and `<summary>` fold the parts between them under the summary;
 //! - `<a href>`, `<b>`, `<strong>`, `<i>` and `<em>` are a link, strong text and emphasis, and `<u>` and `<ins>` are underlined;
+//! - `<blockquote>` is a block quote;
 //! - `<ul>`, `<ol>` and `<li>` are lists and their items, and in a `<dl>` a `<dt>` is strong and a `<dd>` is set in.
 //!
 //! Any other tag is dropped and its text kept, as a browser shows the text of an element that it does not know.
@@ -214,6 +215,8 @@ impl Reader {
             }
             ("u" | "ins", false) => vec![Step::Underline],
             ("u" | "ins", true) => vec![Step::EndUnderline],
+            ("blockquote", false) => vec![start(Tag::BlockQuote(None))],
+            ("blockquote", true) => vec![end(TagEnd::BlockQuote(None))],
             ("ul", false) => vec![start(Tag::List(None))],
             ("ul", true) => vec![end(TagEnd::List(false))],
             ("ol", false) => {
