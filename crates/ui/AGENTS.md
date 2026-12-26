@@ -114,7 +114,7 @@ Controls
 - `status::server` shows a language server's state or its newest task, with how much of the task is done, and its menu.
 - `code::section_toggle` folds a notebook section and sums its runs.
 - `filter` narrows the list under it, with a funnel.
-- `input::palette` opens a command palette at the top of the page.
+- `input::palette` opens a command palette at the top of the page, with the names of its sections in hairlines.
 - `input::palette_under` opens a palette of a list under another, with the name of the list above before the query.
 - `modal::form` shows a titled form whose action stays disabled while a reason blocks the action.
 - `modal::name` edits a name in a box as wide as the form, and `modal::command` edits a command in the code's font.

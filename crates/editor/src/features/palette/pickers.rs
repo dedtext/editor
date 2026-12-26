@@ -66,8 +66,8 @@ impl Decoration for ui::Typehints {
 }
 
 impl Decoration for ui::Structure {
-    const NAME: &'static str = "Hex Structure";
-    const PICKER: Picker = Picker::HexStructure;
+    const NAME: &'static str = "Structure Marks";
+    const PICKER: Picker = Picker::StructureMarks;
     const ALL: &'static [Self] = &ui::Structure::ALL;
 
     fn name(self) -> &'static str {
@@ -327,11 +327,11 @@ impl Palette {
                 parent: None,
                 options: &[
                     (Picker::Typehints, "Change Typehints"),
-                    (Picker::HexStructure, "Change Hex Structure"),
+                    (Picker::StructureMarks, "Change Structure Marks"),
                 ],
                 current: None,
                 trailing: &|picker| match picker {
-                    Picker::HexStructure => saved.structure.name(),
+                    Picker::StructureMarks => saved.structure.name(),
                     _ => saved.typehints.name(),
                 },
                 edits: &|_| false,

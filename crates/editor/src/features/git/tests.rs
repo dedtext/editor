@@ -80,6 +80,23 @@ fn the_status_line_shows_the_branch_of_the_folder_while_no_file_is_open() {
     assert!(app.has_branch());
 }
 
+#[test]
+fn the_palette_offers_the_commands_of_a_diff_only_on_a_changed_file() {
+    let (screen, mut app) = repository("git-palette", &[("a.txt", "one\n")]);
+    let commands = ["Open Diff", "Next Change", "Previous Change", "Discard Changes in File"];
+    let palette = |app: &mut Root| {
+        app.extensions.palette.start(">", None);
+        frames(&screen, app, vec![vec![], vec![]])
+    };
+    let shot = palette(&mut app);
+    assert!(shot.has("Go to Line…") && !commands.iter().any(|name| shot.has(name)), "{shot:?}");
+    app.extensions.palette.open = false;
+    std::fs::write(app.root().join("a.txt"), "two\n").unwrap();
+    until(&screen, &mut app, |app| app.has_diff() && app.has_unstaged());
+    let shot = palette(&mut app);
+    assert!(commands.iter().all(|name| shot.has(name)), "{shot:?}");
+}
+
 #[cfg(unix)]
 #[test]
 fn the_status_line_shows_the_branch_of_a_terminals_folder() {

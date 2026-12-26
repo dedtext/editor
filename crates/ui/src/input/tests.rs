@@ -166,11 +166,14 @@ struct Files {
     query: String,
     /// The index of the file with a hairline under it.
     divided: Option<usize>,
+    /// The indexes of the files that start a section.
+    labeled: Vec<usize>,
 }
 
 impl Files {
     fn new(size: Vec2) -> Files {
-        Files { screen: Screen::new(size), open: true, query: String::new(), divided: None }
+        let screen = Screen::new(size);
+        Files { screen, open: true, query: String::new(), divided: None, labeled: Vec::new() }
     }
 
     fn frame(&mut self, events: Vec<Event>) -> Screenshot {
@@ -178,6 +181,7 @@ impl Files {
             let file = |at| input::Choice {
                 name: format!("file{at:03}.py"),
                 divided: self.divided == Some(at),
+                label: if self.labeled.contains(&at) { "Part".into() } else { String::new() },
                 ..Default::default()
             };
             let all = (0..128).map(file).filter(|c| c.name.contains(query.trim()));
@@ -257,6 +261,25 @@ fn a_palettes_divided_choice_scrolls_away_with_the_choices_under_it_in_whole_row
     assert_eq!(visible.last().map(String::as_str), Some("file060.py"), "{visible:?}");
     assert!(!visible.contains(&"file000.py".into()), "{visible:?}");
     assert_eq!(visible.len(), top.len(), "{top:?} {visible:?}");
+}
+
+#[test]
+fn a_palettes_labels_part_their_sections_and_its_ends_still_show_whole_rows() {
+    let labeled = vec![0, 3, 125];
+    let mut files = Files { labeled, ..Files::new(vec2(1280.0, 840.0)) };
+    files.frame(Vec::new());
+    let shot = files.frame(Vec::new());
+    let y = |name: &str| shot.find(name).rect.top();
+    let row = y("file001.py") - y("file000.py");
+    assert_eq!(y("file003.py") - y("file002.py") - row, 26.0);
+    assert!(shot.find("PART").rect.bottom() <= y("file000.py"), "{shot:?}");
+    files.frame(vec![press(Key::ArrowDown); 200]);
+    let visible = Files::visible(&files.frame(Vec::new()));
+    assert_eq!(visible.last().map(String::as_str), Some("file127.py"), "{visible:?}");
+    files.frame(vec![press(Key::ArrowUp); 200]);
+    let shot = files.frame(Vec::new());
+    let first = shot.find("PART");
+    assert!(first.clip.contains_rect(first.rect), "the label over the first file shows again");
 }
 
 #[test]

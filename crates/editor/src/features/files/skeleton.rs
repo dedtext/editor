@@ -41,7 +41,7 @@ const POOF_CLICKS: u32 = 4;
 /// The longest gap in seconds between two clicks that count as rapid.
 const RAPID: f64 = 0.5;
 
-/// The words that call the mascot out at once where they are typed into the filter.
+/// The words that call the mascot out at once where they are typed into the filter or the palette.
 pub(crate) const CALL: &str = "boo!";
 
 /// The seconds that the filter takes to make room for the mascot.
@@ -224,6 +224,11 @@ impl Skeleton {
 
     pub(crate) fn suppressed(&self) -> bool {
         self.suppressed
+    }
+
+    #[cfg(test)]
+    pub(crate) fn is_out(&self) -> bool {
+        self.out.is_some()
     }
 
     /// Calls the mascot out now unless it is out.

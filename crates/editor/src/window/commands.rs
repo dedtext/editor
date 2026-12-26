@@ -18,6 +18,8 @@ use crate::focus::ViewId;
 use crate::system::clipboard::Content;
 use crate::system::preferences::{KEYBOARD, Keys, PREFERENCES};
 use crate::views::RunOutputAction;
+use crate::views::hex::Binary;
+use crate::views::preview::Preview;
 use crate::workspace::FilePath;
 use crate::workspace::paths;
 
@@ -52,15 +54,11 @@ pub(crate) struct CommandSpec {
     pub(crate) name: &'static str,
     /// Its shortcuts.
     pub(crate) keys: &'static [KeyboardShortcut],
-    /// The words that find it in the palette besides those of its name.
-    pub(crate) words: &'static str,
+    /// The words besides the name that find the command in the palette.
+    pub(crate) keywords: &'static str,
     /// Whether it acts on an image.
     pub(crate) image: bool,
     /// The command's menu in the bar and its place there.
-    #[cfg_attr(
-        not(target_os = "macos"),
-        allow(dead_code, reason = "only AppKit draws the menu bar")
-    )]
     pub(crate) menu: Option<(&'static str, u8)>,
     /// Whether the bar shows the command at all.
     pub(crate) applies: Option<fn(&Root) -> bool>,
@@ -72,7 +70,7 @@ impl CommandSpec {
         CommandSpec {
             name,
             keys: &[],
-            words: "",
+            keywords: "",
             image: false,
             menu: None,
             applies: None,
@@ -82,8 +80,8 @@ impl CommandSpec {
     const fn keys(self, keys: &'static [KeyboardShortcut]) -> CommandSpec {
         CommandSpec { keys, ..self }
     }
-    const fn words(self, words: &'static str) -> CommandSpec {
-        CommandSpec { words, ..self }
+    const fn keywords(self, keywords: &'static str) -> CommandSpec {
+        CommandSpec { keywords, ..self }
     }
     const fn menu(self, title: &'static str, place: u8) -> CommandSpec {
         CommandSpec { menu: Some((title, place)), ..self }
@@ -276,6 +274,13 @@ const MOVE_TAB: &[KeyboardShortcut] = if cfg!(target_os = "macos") {
     &[KeyboardShortcut::new(keys, Key::ArrowRight), KeyboardShortcut::new(keys, Key::ArrowLeft)]
 };
 
+/// The keys of Toggle Sidebar. macOS uses the key of Finder and Notes.
+const TOGGLE_SIDEBAR: &[KeyboardShortcut] = if cfg!(target_os = "macos") {
+    &[primary(Modifiers::CTRL, Key::S)]
+} else {
+    &[primary(NONE, Key::B)]
+};
+
 /// The keys of Next Tab. macOS reads ⇧⌘] as ⌘}.
 const NEXT_TAB: &[KeyboardShortcut] = if cfg!(target_os = "macos") {
     &[
@@ -311,6 +316,23 @@ const ZOOM: &str = "image scale magnify 100%";
 /// Whether the tab of `view` is a terminal's.
 fn terminal(w: &Root, _: Command, view: ViewId) -> bool {
     w.extensions.terminals.is_terminal(&w.window, view)
+}
+
+/// Whether the tab shows a text as code, or as a notebook with cells of code.
+fn text_shown(w: &Root) -> bool {
+    let tabs = &w.window.tabs;
+    let Some(tab) = tabs.active_tab() else { return false };
+    let doc = tabs.doc_of(tab);
+    let notebook = |preview: &Preview| preview.command == Command::ShowNotebook;
+    doc.is_some() && tab.shows(doc).is_none_or(notebook)
+}
+
+/// Whether the tab shown lists bytes or their fields.
+fn bytes_shown(w: &Root) -> bool {
+    let view = w.window.tabs.active_tab().and_then(|tab| tab.content.view());
+    view.is_some_and(|view| {
+        super::downcast::<Binary>(view).is_some() || crate::views::hex::fields::is_fields(view)
+    })
 }
 
 /// Whether the window has a folder.
@@ -475,7 +497,7 @@ commands!(
         .window(|w, _| w.extensions.palette.start("", None)),
     Command::GoTo = CommandSpec::new("Go to Line…")
         .keys(GO_TO)
-        .words("jump line column row offset byte position")
+        .keywords("jump line column row offset byte position")
         .menu("View", 2)
         .run(Run::View(
             None,
@@ -504,29 +526,29 @@ commands!(
         .window(|_, ctx| ctx.send_viewport_cmd(egui::ViewportCommand::Close)),
     Command::NewTerminal = CommandSpec::new("New Terminal")
         .keys(&[primary(NONE, Key::T)])
-        .words("shell console command line prompt zsh bash fish")
+        .keywords("shell console command line prompt zsh bash fish")
         .menu("File", 1)
         .applies(|w| w.window.shared.platform.terminals)
         .run(Run::Row(new_terminal)),
     Command::RestartTerminal = CommandSpec::new("Restart Terminal")
-        .words("shell reset relaunch")
+        .keywords("shell reset relaunch")
         .menu("File", 1)
         .run(Run::View(Some(terminal), terminal, |w, _, _, view| w.ask_restart_terminal(view))),
     Command::ChangeShell = CommandSpec::new("Change Shell…")
-        .words("terminal zsh bash fish settings")
+        .keywords("terminal zsh bash fish settings")
         .menu("File", 1)
         .run(Run::View(Some(terminal), terminal, |w, _, _, _| {
             w.extensions.palette.start("", Some(Picker::Shell))
         })),
     Command::RenameTerminal = CommandSpec::new("Rename Terminal…")
-        .words("shell title name label")
+        .keywords("shell title name label")
         .menu("File", 1)
         .run(Run::View(Some(terminal), terminal, |w, ctx, _, view| {
             w.act_on_tab(ctx, crate::features::files::open_tabs::TabAction::Rename(view))
         })),
     Command::ClearTerminal = CommandSpec::new("Clear Terminal")
         .keys(&[primary(NONE, Key::K)])
-        .words("shell scrollback reset erase")
+        .keywords("shell scrollback reset erase")
         .menu("File", 2)
         .run(Run::View(Some(terminal), terminal, |w, _, _, view| {
             w.extensions.terminals.clear(&w.window, view)
@@ -548,11 +570,11 @@ commands!(
         .keys(&[primary(NONE, Key::Comma)])
         .window(|w, _| w.extensions.palette.start(">settings", None)),
     Command::OpenSettings = CommandSpec::new("Open Settings")
-        .words("preferences config folder files")
+        .keywords("preferences config folder files")
         .window(open_settings),
     Command::ChangeLanguageMode = CommandSpec::new("Change Language Mode…")
         .menu("View", 10)
-        .words("settings")
+        .keywords("settings")
         .run(Run::View(
             None,
             |w, _, v| w.window.tabs.doc_in(v).is_some(),
@@ -560,7 +582,7 @@ commands!(
         )),
     Command::ChangeLanguageServer = CommandSpec::new("Change Language Server…")
         .menu("View", 13)
-        .words("lsp switch pick settings")
+        .keywords("lsp switch pick settings")
         .run(Run::View(
             None,
             |w, _, v| has_language(w, v),
@@ -568,7 +590,7 @@ commands!(
         )),
     Command::ChangeFormatter = CommandSpec::new("Change Formatter…")
         .menu("View", 14)
-        .words("format on save prettier settings")
+        .keywords("format on save prettier settings")
         .run(Run::View(
             None,
             |w, _, v| has_language(w, v),
@@ -576,7 +598,7 @@ commands!(
         )),
     Command::ChangeContext = CommandSpec::new("Change Context…")
         .menu("View", 15)
-        .words("environment venv virtualenv python root module terraform solution sln")
+        .keywords("environment venv virtualenv python root module terraform solution sln")
         .run(Run::View(
             None,
             |w, _, v| crate::features::context::item_card(
@@ -588,46 +610,52 @@ commands!(
         )),
     Command::ChangeTheme = CommandSpec::new("Change Theme…")
         .menu("View", 11)
-        .words("settings colors")
+        .keywords("settings colors")
         .window(|w, _| w.extensions.palette.start("", Some(Picker::Theme))),
     Command::ChangeDecorations = CommandSpec::new("Change Decorations…")
         .menu("View", 11)
-        .words("settings typehints type hints inlay look style sunken raised colorful hex fields")
+        .keywords(
+            "settings typehints type hints inlay look style sunken raised colorful hex fields"
+        )
         .window(|w, _| w.extensions.palette.start("", Some(Picker::Decorations))),
     Command::ChangeWorkspaceColor = CommandSpec::new("Change Workspace Color…")
         .menu("Window", 10)
-        .words("tint hue colour window folder status sidebar")
+        .keywords("tint hue colour window folder status sidebar settings")
         .applies(|w| !w.window.folders.is_empty() && !w.window.waiting)
         .window(|w, _| {
             w.extensions.recents.tint_target = None;
             w.extensions.palette.start("", Some(Picker::Tint));
         }),
     Command::ChangeShortcuts = CommandSpec::new("Change Shortcuts")
-        .words("settings keyboard keys keybindings")
+        .keywords("settings keyboard keys keybindings")
         .window(|w, ctx| w.open_settings_file(ctx, SettingsFile::new(KEYBOARD))),
     Command::ToggleWhitespace = CommandSpec::new("Toggle Whitespace")
-        .words("show hide render invisibles spaces tabs dots arrows settings")
+        .keywords("show hide render invisibles spaces tabs dots arrows settings")
         .menu("View", 19)
+        .applies(text_shown)
         .window(|w, _| w.window.shared.settings.toggle_whitespace()),
     Command::ToggleTypeHints = CommandSpec::new("Toggle Type Hints")
-        .words("show hide inlay hints types parameters names pills settings")
+        .keywords("show hide inlay hints types parameters names pills settings")
         .menu("View", 20)
+        .applies(text_shown)
         .window(|w, _| w.window.shared.settings.toggle_typehints()),
-    Command::ToggleHexStructure = CommandSpec::new("Toggle Hex Structure")
-        .words("show hide structure fields marks boxes zebra lens spotlight bytes png settings")
+    Command::ToggleStructureMarks = CommandSpec::new("Toggle Structure Marks")
+        .keywords("show hide hex fields boxes zebra lens spotlight settings")
         .menu("View", 21)
+        .applies(bytes_shown)
         .window(|w, _| w.window.shared.settings.toggle_hex_structure()),
     Command::ToggleLineWrap = CommandSpec::new("Toggle Line Wrap")
-        .words("word soft wrap long lines scroll sideways horizontally settings")
+        .keywords("word soft wrap long lines scroll sideways horizontally settings")
         .menu("View", 21)
+        .applies(text_shown)
         .window(|w, _| w.window.shared.settings.toggle_wrap()),
     Command::ToggleSidebar = CommandSpec::new("Toggle Sidebar")
-        .keys(&[primary(NONE, Key::B)])
-        .words("show hide collapse expand file tree explorer panel")
+        .keys(TOGGLE_SIDEBAR)
+        .keywords("show hide collapse expand file tree explorer panel")
         .menu("View", 3)
         .run(Run::Window(foldered, |w, _| w.sidebar_hidden = !w.sidebar_hidden)),
     Command::ToggleSidebarTabs = CommandSpec::new("Toggle Tabs in Sidebar")
-        .words("show hide open files editors terminals list vertical settings")
+        .keywords("show hide open files editors terminals list vertical settings")
         .menu("View", 21)
         .window(|w, _| w.window.shared.settings.toggle_sidebar_tabs()),
     Command::FocusFileTree = CommandSpec::new("Focus File Tree")
@@ -653,20 +681,20 @@ commands!(
     // It has no key, since a window is not a browser's tab.
     Command::ReopenClosedWindow = CommandSpec::new("Reopen Closed Window")
         .menu("File", 13)
-        .words("restore last window workspace session quit crash")
+        .keywords("restore last window workspace session quit crash")
         .run(Run::Window(Root::reopens, |w, _| w.reopen_closed())),
     // The palette names the file or folder that each of the trust commands acts on.
     Command::ForgetTrust = CommandSpec::new("Forget Trust")
-        .words("untrust web images scripts allow block")
+        .keywords("untrust web images scripts allow block")
         .run(Run::View(Some(trusted), trusted, |w, _, _, view| {
             let Some(path) = w.window.tabs.path(view).cloned() else { return };
             w.window.shared.forget_trust(&path);
         })),
     Command::TrustFile = CommandSpec::new("Trust File")
-        .words("allow web images scripts")
+        .keywords("allow web images scripts")
         .run(Run::View(Some(trustable), trustable, trust)),
     Command::TrustFolder = CommandSpec::new("Trust Folder")
-        .words("allow web images scripts")
+        .keywords("allow web images scripts")
         .run(Run::View(Some(trustable), trustable, trust)),
     Command::Cut =
         CommandSpec::new("Cut").keys(&[primary(NONE, Key::X)]).run(Run::Path(clippable, clip)),
@@ -718,7 +746,7 @@ commands!(
         )),
     Command::DescribeSymbol = CommandSpec::new("Describe Symbol")
         .keys(&[KeyboardShortcut::new(Modifiers::CTRL.plus(SHIFT), Key::Space)])
-        .words("hover documentation type info")
+        .keywords("hover documentation type info")
         .menu("Edit", 1)
         .run(Run::View(
             Some(|w, _, view| w.window.tabs.doc_in(view).is_some()),
@@ -727,18 +755,18 @@ commands!(
         )),
     Command::NextProblem = CommandSpec::new("Next Problem")
         .keys(&[KeyboardShortcut::new(NONE, Key::F8)])
-        .words("error warning diagnostic finding lint")
+        .keywords("error warning diagnostic finding lint")
         .menu("Edit", 16)
         .run(Run::Window(Root::has_problems, |w, _| w.step_problem(true))),
     Command::PreviousProblem = CommandSpec::new("Previous Problem")
         .keys(&[KeyboardShortcut::new(SHIFT, Key::F8)])
-        .words("error warning diagnostic finding lint")
+        .keywords("error warning diagnostic finding lint")
         .menu("Edit", 17)
         .run(Run::Window(Root::has_problems, |w, _| w.step_problem(false))),
     // The palette takes ⌘⏎ while it is open, and a notebook runs its cell by the key.
     Command::RunAtCaret = CommandSpec::new("Run at Caret")
         .keys(&[primary(NONE, Key::Enter)])
-        .words("execute play test key gutter block")
+        .keywords("execute play test key gutter block")
         .menu("Edit", 20)
         .run(Run::View(Some(keyed), keyed, |w, _, _, view| {
             let Some(target) = Runner::key_at_caret(&w.window, view) else { return };
@@ -747,7 +775,7 @@ commands!(
             w.apply(Some(view), reveal);
         })),
     Command::RunFile = CommandSpec::new("Run File")
-        .words("execute play build test tests unit whole")
+        .keywords("execute play build test tests unit whole")
         .menu("Edit", 21)
         .run(Run::View(
             Some(|w, _, view| Runner::file_action(&w.window, view).is_some()),
@@ -804,98 +832,100 @@ commands!(
             }
         )),
     Command::ShowNotebook = CommandSpec::new("Show as Notebook")
-        .words("render view cells jupyter")
+        .keywords("render view cells jupyter")
         .menu("View", 22)
         .preview(),
     Command::ShowTable = CommandSpec::new("Show as Table")
-        .words("render view grid spreadsheet")
+        .keywords("render view grid spreadsheet")
         .menu("View", 23)
         .preview(),
     Command::ShowDocument = CommandSpec::new("Show as Document")
-        .words("render view preview document markdown tex latex paper")
+        .keywords("render view preview document markdown tex latex paper")
         .menu("View", 24)
         .preview(),
-    Command::ShowImage =
-        CommandSpec::new("Show as Image").words("render view image svg").menu("View", 25).preview(),
+    Command::ShowImage = CommandSpec::new("Show as Image")
+        .keywords("render view image svg")
+        .menu("View", 25)
+        .preview(),
     Command::ShowCode = CommandSpec::new("Show as Code")
-        .words("view source raw text markdown csv python notebook svg")
+        .keywords("view source raw text markdown csv python notebook svg")
         .menu("View", 26)
         .preview(),
     Command::ShowHex = CommandSpec::new("Show as Hex")
-        .words("view bytes binary hexadecimal raw open editor")
+        .keywords("view bytes binary hexadecimal raw open editor")
         .menu("View", 27)
         .bytes(),
     Command::HideHex = CommandSpec::new("Hide Hex")
-        .words("bytes binary default view image pdf font table render")
+        .keywords("bytes binary default view image pdf font table render")
         .menu("View", 28)
         .bytes(),
     Command::ActualSize = CommandSpec::new("Actual Size")
         .keys(&[primary(NONE, Key::Num0)])
-        .words(ZOOM)
+        .keywords(ZOOM)
         .menu("View", 40)
         .image(),
     Command::ZoomToFit = CommandSpec::new("Zoom to Fit")
         .keys(&[primary(NONE, Key::Num9)])
-        .words(ZOOM)
+        .keywords(ZOOM)
         .menu("View", 41)
         .image(),
     // ⌘= is the key that ⌘+ is typed on without Shift.
     Command::ZoomIn = CommandSpec::new("Zoom In")
         .keys(&[primary(NONE, Key::Plus), primary(NONE, Key::Equals)])
-        .words(ZOOM)
+        .keywords(ZOOM)
         .menu("View", 42)
         .image(),
     Command::ZoomOut = CommandSpec::new("Zoom Out")
         .keys(&[primary(NONE, Key::Minus)])
-        .words(ZOOM)
+        .keywords(ZOOM)
         .menu("View", 43)
         .image(),
     Command::RotateLeft = CommandSpec::new("Rotate Left")
         .keys(&[primary(NONE, Key::L)])
         .menu("View", 50)
         .image()
-        .words("image photo turn counterclockwise"),
+        .keywords("image photo turn counterclockwise"),
     Command::RotateRight = CommandSpec::new("Rotate Right")
         .keys(&[primary(NONE, Key::R)])
         .menu("View", 51)
         .image()
-        .words("image photo turn clockwise"),
+        .keywords("image photo turn clockwise"),
     Command::FlipHorizontal = CommandSpec::new("Flip Horizontal")
-        .words("image photo mirror left right")
+        .keywords("image photo mirror left right")
         .menu("View", 52)
         .image(),
     Command::FlipVertical = CommandSpec::new("Flip Vertical")
-        .words("image photo mirror upside down top bottom")
+        .keywords("image photo mirror upside down top bottom")
         .menu("View", 53)
         .image(),
     // ⌘K crops as in Preview. On text it does nothing.
     Command::CropToSelection = CommandSpec::new("Crop to Selection")
         .keys(&[primary(NONE, Key::K)])
-        .words("image photo trim cut rectangle")
+        .keywords("image photo trim cut rectangle")
         .menu("View", 54)
         .image(),
     Command::Select = CommandSpec::new("Select")
-        .words("image photo markup marquee rectangle pick mark")
+        .keywords("image photo markup marquee rectangle pick mark")
         .menu("View", 55)
         .image(),
     Command::Sketch = CommandSpec::new("Sketch")
-        .words("image photo markup annotate draw pen freehand scribble")
+        .keywords("image photo markup annotate draw pen freehand scribble")
         .menu("View", 56)
         .image(),
     Command::Shape = CommandSpec::new("Shape")
-        .words("image photo markup annotate draw line arrow rectangle oval")
+        .keywords("image photo markup annotate draw line arrow rectangle oval")
         .menu("View", 57)
         .image(),
     Command::LineWidth =
-        CommandSpec::new("Line Width").words("image markup draw thickness stroke").image(),
+        CommandSpec::new("Line Width").keywords("image markup draw thickness stroke").image(),
     Command::LineColor =
-        CommandSpec::new("Line Color").words("image markup draw stroke colour").image(),
+        CommandSpec::new("Line Color").keywords("image markup draw stroke colour").image(),
     Command::FillColor =
-        CommandSpec::new("Fill Color").words("image markup draw shape fill colour").image(),
+        CommandSpec::new("Fill Color").keywords("image markup draw shape fill colour").image(),
     Command::OpenPreview = CommandSpec::new("Open Preview")
         .keys(&[primary(SHIFT, Key::V)])
         .menu("View", 30)
-        .words("render view side beside split markdown document tex paper csv table svg image")
+        .keywords("render view side beside split markdown document tex paper csv table svg image")
         .run(Run::View(
             Some(|w, _, v| w.window.previews(v)),
             |w, _, v| w.window.previews(v),
@@ -903,7 +933,7 @@ commands!(
         )),
     Command::ShowVariables = CommandSpec::new("Show Variables")
         .menu("View", 33)
-        .words("notebook kernel names values inspect explorer python data frame")
+        .keywords("notebook kernel names values inspect explorer python data frame")
         .run(Run::View(
             Some(|w, _, v| w.window.has_variables(v)),
             |w, _, v| w.window.has_variables(v),
@@ -911,7 +941,7 @@ commands!(
         )),
     Command::OpenStructure = CommandSpec::new("Open Structure")
         .menu("View", 34)
-        .words("hex bytes structure fields chunks tree png format parse inspect")
+        .keywords("hex bytes structure fields chunks tree png format parse inspect")
         .run(Run::View(
             Some(|w, _, v| w.window.has_fields(v)),
             |w, _, v| w.window.has_fields(v),
@@ -919,7 +949,7 @@ commands!(
         )),
     Command::SplitRight = CommandSpec::new("Split Right")
         .keys(&[primary(NONE, Key::Backslash)])
-        .words("pane side beside column")
+        .keywords("pane side beside column")
         .menu("View", 31)
         .run(Run::View(
             None,
@@ -936,17 +966,17 @@ commands!(
         .run(Run::Window(split, |w, _| w.window.focus_pane(1))),
     Command::NextTab = CommandSpec::new("Next Tab")
         .keys(NEXT_TAB)
-        .words("switch cycle forward right")
+        .keywords("switch cycle forward right")
         .menu("Window", 3)
         .run(Run::Window(steps, |w, _| step_tab(w, true))),
     Command::PreviousTab = CommandSpec::new("Previous Tab")
         .keys(PREVIOUS_TAB)
-        .words("switch cycle back left")
+        .keywords("switch cycle back left")
         .menu("Window", 3)
         .run(Run::Window(steps, |w, _| step_tab(w, false))),
     Command::ReopenClosedTab = CommandSpec::new("Reopen Closed Tab")
         .keys(&[primary(SHIFT, Key::T)])
-        .words("restore undo close last file")
+        .keywords("restore undo close last file")
         .menu("File", 12)
         .applies(|w| !w.window.reopenable.is_empty())
         .run(Run::Window(|w| !w.window.reopenable.is_empty(), |w, ctx| w.reopen_closed_tab(ctx))),
@@ -958,14 +988,14 @@ commands!(
         )),
     Command::PopOutTab = CommandSpec::new("Pop Out Tab")
         .menu("Window", 2)
-        .words("window detach float separate preview variables structure find search table")
+        .keywords("window detach float separate preview variables structure find search table")
         .run(Run::View(
             None,
             |w, _, view| w.window.pops_out(view),
             |w, ctx, _, view| w.pop_out(ctx, view, None, None)
         )),
     Command::DockTab = CommandSpec::new("Dock Tab")
-        .words("window attach back return preview variables structure find search table")
+        .keywords("window attach back return preview variables structure find search table")
         .run(Run::View(
             None,
             |w, _, view| w.window.docks(view),
@@ -974,12 +1004,12 @@ commands!(
     Command::SwitchBranch = CommandSpec::new("Switch Branch…")
         .menu("View", 12)
         .applies(Root::has_branch)
-        .words("git checkout branches")
+        .keywords("git checkout branches")
         .run(Run::Window(Root::has_branch, |w, ctx| w.pick_branch(ctx))),
     Command::OpenDiff = CommandSpec::new("Open Diff")
         .menu("View", 35)
         .applies(Root::in_repository)
-        .words("git changes compare staged unstaged index side by side inline")
+        .keywords("git changes compare staged unstaged index side by side inline")
         .run(Run::Path(
             |w, _, on| w.extensions.git.diffs(on),
             |w, _, _, on| {
@@ -990,19 +1020,19 @@ commands!(
     Command::NextChange = CommandSpec::new("Next Change")
         .menu("Edit", 14)
         .applies(Root::in_repository)
-        .words("git diff hunk")
+        .keywords("git diff hunk")
         .keys(&[KeyboardShortcut::new(Modifiers::ALT, Key::F5)])
         .run(Run::Window(Root::has_changes, |w, _| w.step_change(true))),
     Command::PreviousChange = CommandSpec::new("Previous Change")
         .menu("Edit", 15)
         .applies(Root::in_repository)
-        .words("git diff hunk")
+        .keywords("git diff hunk")
         .keys(&[KeyboardShortcut::new(Modifiers::ALT.plus(Modifiers::SHIFT), Key::F5)])
         .run(Run::Window(Root::has_changes, |w, _| w.step_change(false))),
     Command::DiscardChanges = CommandSpec::new("Discard Changes in File")
         .menu("File", 22)
         .applies(Root::in_repository)
-        .words("git revert reset restore")
+        .keywords("git revert reset restore")
         .run(Run::Window(Root::has_unstaged, |w, _| w.ask_discard())),
 );
 

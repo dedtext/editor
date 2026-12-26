@@ -128,6 +128,8 @@ pub struct Choice {
     ///
     /// The hairline scrolls with the choices. Only the first divided choice has one, and the last choice never does.
     pub divided: bool,
+    /// The name of the section that this choice starts, or empty.
+    pub label: String,
 }
 
 /// The mark in the column before a choice's name.
@@ -373,19 +375,30 @@ fn draw(
                 let margin = ui.cursor().top() - box_bottom;
                 let divided = choices.iter().position(|c| c.divided).filter(|&at| at < last);
                 let row = choice_row(&t);
-                let rule = if divided.is_some() { 2.0 * margin + stroke.width } else { 0.0 };
-                let row_top = |at: usize| {
-                    at as f32 * row + if divided.is_some_and(|d| at > d) { rule } else { 0.0 }
-                };
-                let content = row_top(last) + row;
+                let rule = 2.0 * margin + stroke.width;
+                // The top of each choice and the top of the label over it.
+                let mut bottom = 0.0;
+                let tops: Vec<(f32, f32)> = (choices.iter().enumerate())
+                    .map(|(at, choice)| {
+                        let start =
+                            bottom + if at > 0 && divided == Some(at - 1) { rule } else { 0.0 };
+                        let top = start + label_height(at, choice);
+                        bottom = top + row;
+                        (top, if choice.label.is_empty() { top } else { start })
+                    })
+                    .collect();
+                let content = bottom;
                 // Fit whole rows down to the list's reach on the page, but never fewer than `CHOICE_ROWS`.
                 let top = ui.cursor().top();
                 let reach =
                     (page.top() + page.height() * REACH - top).max(CHOICE_ROWS as f32 * row);
                 let room = reach.min(page.bottom() - t.gap - top);
-                let height = content.min(((room - rule) / row).floor().max(1.0) * row + rule);
-                // Pad the end by the hairline's height, so the last rows are whole when the hairline is out of view.
-                let total = if content > height { content + rule } else { content };
+                let whole = tops.iter().map(|(top, _)| top + row).take_while(|&end| end <= room);
+                let height = whole.last().unwrap_or(row);
+                // Pad the end so that the list also starts on a whole row once it is scrolled down to its last one.
+                let start =
+                    tops.iter().map(|&(_, start)| start).find(|&y| y + height >= content - 0.5);
+                let total = start.map_or(content, |start| (start + height).max(content));
                 // A new query scrolls to the top. A key scrolls just enough to show the highlight.
                 let offset_id = id.with("offset");
                 let mut offset: f32 = ui.data(|d| d.get_temp(offset_id)).unwrap_or(0.0);
@@ -393,10 +406,10 @@ fn draw(
                     offset = 0.0;
                 }
                 if moved {
-                    let at = row_top(keyed);
-                    offset = offset.min(at).max(at + row - height);
+                    let (top, at) = tops[keyed];
+                    offset = offset.min(at).max(top + row - height);
                     // Start the list on a row's top, so its first row is whole.
-                    let whole = (0..choices.len()).map(row_top).find(|&y| y >= offset - 0.5);
+                    let whole = tops.iter().map(|&(_, start)| start).find(|&y| y >= offset - 0.5);
                     offset = whole.unwrap_or(offset).min(at);
                 }
                 let mut list = egui::ScrollArea::vertical()
@@ -407,15 +420,19 @@ fn draw(
                 if changed || moved {
                     list = list.vertical_scroll_offset(offset);
                 }
-                // Lay out only the rows in view. `show_rows` cannot do it because the hairline makes the rows uneven.
+                // Lay out only the rows in view. `show_rows` cannot do it because the hairlines make the rows uneven.
                 let output = list.show_viewport(ui, |ui, viewport| {
                     ui.set_height(total);
                     let origin = ui.max_rect().left_top();
                     let width = ui.available_width();
-                    for at in 0..choices.len() {
-                        let y = row_top(at);
-                        if y + row < viewport.top() || y > viewport.bottom() {
+                    for (at, &(y, start)) in tops.iter().enumerate() {
+                        if y + row < viewport.top() || start > viewport.bottom() {
                             continue;
+                        }
+                        if start < y {
+                            let top = origin + Vec2::new(0.0, y - LABEL_BELOW - LABEL_ROW);
+                            let line = Rect::from_min_size(top, Vec2::new(width, LABEL_ROW));
+                            label(ui, &choices[at].label, line);
                         }
                         let rect =
                             Rect::from_min_size(origin + Vec2::new(0.0, y), Vec2::new(width, row));
@@ -424,7 +441,7 @@ fn draw(
                     if let Some(at) = divided {
                         let across = egui::Rangef::new(origin.x, origin.x + width).expand(t.gap);
                         let clip = ui.clip_rect().expand2(Vec2::new(t.gap, 0.0));
-                        let y = origin.y + row_top(at) + row + margin + stroke.width * 0.5;
+                        let y = origin.y + tops[at].0 + row + margin + stroke.width * 0.5;
                         ui.painter().with_clip_rect(clip).hline(across, y, stroke);
                     }
                 });
@@ -464,6 +481,35 @@ fn unfaded<R>(ui: &mut Ui, enabled: bool, add: impl FnOnce(&mut Ui) -> R) -> R {
 /// Measures the height of a [`palette`]'s row.
 fn choice_row(t: &theme::Theme) -> f32 {
     t.row - t.gap * 0.5
+}
+
+/// The height of a label's line, and the space between it and the choices on each side.
+const LABEL_ROW: f32 = 17.0;
+const LABEL_ABOVE: f32 = 6.0;
+const LABEL_BELOW: f32 = 3.0;
+
+/// Measures the label over `choice` with the space around it.
+///
+/// The label of the first choice has the box's margin over it and needs no space of its own.
+fn label_height(at: usize, choice: &Choice) -> f32 {
+    match choice.label.is_empty() {
+        true => 0.0,
+        false => LABEL_ROW + LABEL_BELOW + if at > 0 { LABEL_ABOVE } else { 0.0 },
+    }
+}
+
+/// Draws `text` over the choices' names in a hairline that crosses the card at `row`.
+fn label(ui: &Ui, text: &str, row: Rect) {
+    let t = theme(ui);
+    let stroke = ui.visuals().widgets.noninteractive.bg_stroke;
+    let painter = ui.painter().with_clip_rect(ui.clip_rect().expand2(Vec2::new(t.gap, 0.0)));
+    let galley = painter.layout_job(crate::text::eyebrow_job(ui, text));
+    let at = crate::text::left_center(row.left() + t.gap, row.center().y, &galley);
+    let (left, right) = (at.x - t.gap * 0.5, at.x + galley.size().x + t.gap * 0.5);
+    let y = row.center().y.round() + stroke.width * 0.5;
+    painter.hline(row.left() - t.gap..=left, y, stroke);
+    painter.hline(right..=row.right() + t.gap, y, stroke);
+    painter.galley(at, galley, t.muted);
 }
 
 /// Measures the widest name of the `choices` whose names are code.

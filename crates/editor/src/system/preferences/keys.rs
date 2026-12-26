@@ -188,7 +188,7 @@ pub static SETTINGS: &[Setting] = &[
     Setting {
         section: Section::View,
         key: "hex_structure",
-        name: "Hex Structure",
+        name: "Structure Marks",
         kind: Type::Switch,
         applies: Applies::AtOnce,
     },

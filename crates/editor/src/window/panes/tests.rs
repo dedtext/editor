@@ -426,12 +426,12 @@ fn the_fields_beside_the_bytes_follow_the_tab_and_share_its_selection() {
 }
 
 #[test]
-fn toggle_hex_structure_leaves_the_bytes_plain_and_still_offers_their_tab() {
+fn toggle_structure_marks_leaves_the_bytes_plain_and_still_offers_their_tab() {
     let (screen, mut app) = window("fields-toggle", &[]);
     std::fs::write(app.root().join("a.png"), dissect::testing::png(10)).unwrap();
     let view = opened_bytes(&screen, &mut app, "a.png");
     assert!(!binary(&app, view).view.plain);
-    app.run_command(&screen.ctx, Command::ToggleHexStructure, On::Shown);
+    app.run_command(&screen.ctx, Command::ToggleStructureMarks, On::Shown);
     frames(&screen, &mut app, vec![vec![]]);
     assert!(binary(&app, view).view.plain);
     assert!(app.runs(Command::OpenStructure, On::View(view)));

@@ -699,7 +699,7 @@ impl FileView for Binary {
             wrong: s.wrong.as_deref(),
         });
         let found = found.filter(|_| !self.view.find.query.text.is_empty());
-        // Toggle Hex Structure leaves the bytes plain, and the trail and a Structure tab still show.
+        // Toggle Structure Marks leaves the bytes plain, and the trail and a Structure tab still show.
         self.view.plain = !ctx.shared.settings.hex_structure();
         let fields = self.fields.as_deref();
         let requests =

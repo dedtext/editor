@@ -334,15 +334,18 @@ fn add(
 fn press(item: &NSMenuItem, key: Option<KeyboardShortcut>) {
     let keys = key.map_or(String::new(), |key| equivalent(key.logical_key));
     item.setKeyEquivalent(&NSString::from_str(&keys));
-    let m = key.map(|key| key.modifiers).unwrap_or_default();
-    // Control is named too, since an item without it shows its key bare and AppKit would take that key alone.
+    item.setKeyEquivalentModifierMask(mask(key.map(|key| key.modifiers).unwrap_or_default()));
+}
+
+/// Converts `modifiers` to the flags of an item.
+fn mask(modifiers: egui::Modifiers) -> Flags {
     let flags = [
-        (m.command, Flags::Command),
-        (m.shift, Flags::Shift),
-        (m.alt, Flags::Option),
-        (m.ctrl && !m.command, Flags::Control),
+        (modifiers.command, Flags::Command),
+        (modifiers.shift, Flags::Shift),
+        (modifiers.alt, Flags::Option),
+        (modifiers.ctrl, Flags::Control),
     ];
-    item.setKeyEquivalentModifierMask(flags.into_iter().filter(|f| f.0).map(|f| f.1).collect());
+    flags.into_iter().filter(|f| f.0).map(|f| f.1).collect()
 }
 
 /// Updates the keys of `menu` after a change of `keyboard.json`.
@@ -371,4 +374,21 @@ pub fn unmovable() {
     }
     let Some(mtm) = MainThreadMarker::new() else { return };
     NSApplication::sharedApplication(mtm).windows().iter().for_each(|w| w.setMovable(false));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{equivalent, mask};
+    use crate::window::Command;
+
+    #[test]
+    fn no_two_items_of_the_menu_bar_have_the_same_key_in_appkit() {
+        let mut seen = Vec::new();
+        for command in Command::ALL.iter().filter(|command| !command.spec().image) {
+            let Some(key) = command.spec().keys.first() else { continue };
+            let press = (equivalent(key.logical_key), mask(key.modifiers));
+            assert!(!seen.contains(&press), "{command:?}");
+            seen.push(press);
+        }
+    }
 }

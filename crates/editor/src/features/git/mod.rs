@@ -1010,6 +1010,12 @@ impl Root {
         path.is_some_and(|path| !self.extensions.git.changes(path).is_empty())
     }
 
+    /// Whether the diff of the file shown has something to show.
+    pub(crate) fn has_diff(&self) -> bool {
+        let path = self.window.tabs.active_path();
+        self.has_changes() || path.is_some_and(|p| self.extensions.git.file_state(p).is_some())
+    }
+
     /// Whether the file shown differs from its index.
     pub(crate) fn has_unstaged(&self) -> bool {
         let path = self.window.tabs.active_path();

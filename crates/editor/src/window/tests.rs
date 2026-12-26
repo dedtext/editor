@@ -620,7 +620,7 @@ fn the_palette_hides_an_action_that_cannot_run_until_one_is_searched_then_draws_
         screen.draw(events, |ui| app.draw(ui));
     }
     let shot = screen.draw(Vec::new(), |ui| app.draw(ui));
-    assert!(shot.has("New File…") && !shot.has("Save"), "{shot:?}");
+    assert!(shot.has("New Buffer") && !shot.has("Save"), "{shot:?}");
     screen.draw(vec![egui::Event::Text("sa".into())], |ui| app.draw(ui));
     let shot = screen.draw(Vec::new(), |ui| app.draw(ui));
     assert_eq!(shot.find("Save").color, shot.find("⌘S").color, "Save is as subtle as its keys");
@@ -652,13 +652,36 @@ fn the_palette_leaves_out_a_command_that_does_not_apply_to_the_file_shown() {
     assert!(views.iter().all(|view| !shot.has(view)), "{shot:?}");
 }
 
+#[test]
+fn boo_in_the_palette_closes_it_and_calls_the_mascot_out() {
+    for opened in [in_palette("boo!"), go_to_file("boo!")] {
+        let (screen, mut app) = window("palette-boo", &[("a.txt", "a\n")]);
+        frames(&screen, &mut app, opened);
+        assert!(!app.extensions.palette.open && app.extensions.tree.skeleton.is_out());
+    }
+}
+
+#[test]
+fn boo_in_the_palette_does_nothing_while_the_mascot_is_suppressed() {
+    let (screen, mut app) = window("palette-boo-suppressed", &[("a.txt", "a\n")]);
+    let text = "{\"suppress\": {\"mascot\": true}}";
+    with_settings(&screen, &mut app, &[("preferences.json", text)]);
+    frames(&screen, &mut app, in_palette("boo!"));
+    assert!(app.extensions.palette.open && !app.extensions.tree.skeleton.is_out());
+}
+
 /// Lists `commands` as the palette lists them.
 fn command_rows(commands: &[Command]) -> Vec<crate::features::palette::CommandRow> {
     let rows = commands.iter().map(|&command| {
         let spec = command.spec();
         let view_specific = matches!(spec.run, crate::window::Run::View(Some(_), ..));
         let choice = ui::input::Choice { name: spec.name.into(), ..Default::default() };
-        crate::features::palette::CommandRow { command, choice, words: spec.words, view_specific }
+        crate::features::palette::CommandRow {
+            command,
+            choice,
+            keywords: spec.keywords,
+            view_specific,
+        }
     });
     rows.collect()
 }
@@ -680,7 +703,7 @@ fn a_command_of_the_view_shown_wins_a_tie_of_fit_over_a_command_of_the_window() 
 
 #[test]
 fn the_palette_ranks_a_match_in_a_name_over_one_in_its_words() {
-    // "view" is inside the name Open Preview, only among Show as Code's words, and nowhere in Close Tab.
+    // "view" is inside the name Open Preview, only among Show as Code's keywords, and nowhere in Close Tab.
     let commands = command_rows(&[Command::ShowCode, Command::CloseTab, Command::OpenPreview]);
     assert_eq!(ranked("view", &commands, &[]), [Command::OpenPreview, Command::ShowCode]);
 }
@@ -692,15 +715,82 @@ fn the_palette_ranks_a_word_start_over_a_match_inside_a_word() {
 }
 
 #[test]
-fn the_palette_lists_recent_commands_first_until_a_search_ranks_them_by_fit() {
+fn a_search_ranks_recent_commands_by_fit_and_then_by_their_last_run() {
     let commands = command_rows(&[Command::ShowTable, Command::ShowImage, Command::Save]);
     let recent = [Command::Save, Command::ShowImage];
-    let all = [Command::Save, Command::ShowImage, Command::ShowTable];
-    assert_eq!(ranked("", &commands, &recent), all);
     assert_eq!(ranked("show", &commands, &recent), [Command::ShowImage, Command::ShowTable]);
     let commands = command_rows(&[Command::StopLanguageServer, Command::ZoomToFit]);
     let recent = [Command::StopLanguageServer];
     assert_eq!(ranked("to", &commands, &recent), [Command::ZoomToFit, Command::StopLanguageServer]);
+}
+
+#[test]
+fn the_palette_lists_three_recent_commands_then_the_tabs_and_then_the_windows() {
+    use crate::features::palette::sections::{Section, by_section};
+    let commands = command_rows(Command::ALL);
+    let recent =
+        [Command::ChangeTheme, Command::SplitRight, Command::FindInWorkspace, Command::NewWindow];
+    let rows = by_section(&commands, &recent);
+    let commands_in = |section| -> Vec<Command> {
+        rows.iter().filter(|(s, _)| *s == section).map(|(_, row)| row.command).collect()
+    };
+    assert_eq!(commands_in(Section::Recent), recent[..3]);
+    let (tab, window) = (commands_in(Section::Tab), commands_in(Section::Window));
+    assert!(rows.is_sorted_by_key(|(section, _)| *section));
+    assert_eq!((tab[0], window[0]), (Command::GoTo, Command::Settings));
+    let after_settings = [Command::NewBuffer, Command::NewTerminal, Command::NewWindow];
+    assert_eq!(window[1..4], after_settings);
+    let last = [Command::CloseFolder, Command::CloseTab, Command::CloseWindow];
+    assert!(window.ends_with(&last), "{window:?}");
+    assert!(!tab.contains(&Command::NewFile) && !window.contains(&Command::NewFile));
+    assert!(!tab.contains(&Command::ChangeTheme) && !window.contains(&Command::ChangeTheme));
+}
+
+#[test]
+fn the_palette_labels_its_sections_until_a_search() {
+    let (screen, mut app) = opened_in("palette-labels", &[("a.txt", "a\n")], "a.txt");
+    let open = in_palette("").remove(0);
+    let shot = frames(&screen, &mut app, vec![open, vec![]]);
+    let row = |name: &str| shot.find(name).rect.center().y;
+    assert!(row("FILE") < row("Go to Line…") && row("Go to Line…") < row("WINDOW"), "{shot:?}");
+    assert!(row("WINDOW") < row("Settings…") && !shot.has("New File…"), "{shot:?}");
+    let typed = vec![vec![egui::Event::Text("new".into())], vec![]];
+    let shot = frames(&screen, &mut app, typed);
+    assert!(!shot.has("FILE") && !shot.has("WINDOW") && shot.has("New File…"), "{shot:?}");
+}
+
+#[test]
+fn the_text_toggles_apply_to_code_and_notebooks_but_not_to_tables_or_documents() {
+    let files =
+        [("a.txt", "a\n"), ("n.py", "# %%\nx = 1\n"), ("d.csv", "a\n1\n"), ("m.md", "# A\n")];
+    let (screen, mut app) = window("palette-toggles", &files);
+    let views = [
+        ("a.txt", None, true),
+        ("n.py", Some(Command::ShowNotebook), true),
+        ("d.csv", Some(Command::ShowTable), false),
+        ("m.md", Some(Command::ShowDocument), false),
+    ];
+    for (path, view, applies) in views {
+        opened(&screen, &mut app, path);
+        if let Some(view) = view {
+            app.run_command(&screen.ctx, view, On::Shown);
+            frames(&screen, &mut app, vec![vec![]]);
+        }
+        let tab = app.tabs.active_tab().unwrap();
+        assert_eq!(tab.preview.map(|preview| preview.command), view, "{path}");
+        assert_eq!(app.offers(Command::ToggleLineWrap, On::Shown), applies, "{path}");
+    }
+}
+
+#[test]
+fn the_settings_command_lists_the_preferences_without_itself() {
+    let (screen, mut app) = opened_in("palette-settings", &[("a.txt", "a\n")], "a.txt");
+    command(&screen, &mut app, "");
+    let comma = ui::testing::key(egui::Key::Comma, Modifiers::COMMAND);
+    let shot = frames(&screen, &mut app, vec![vec![press(egui::Key::Escape)], vec![comma], vec![]]);
+    let preferences = ["Change Theme…", "Change Workspace Color…", "Toggle Line Wrap"];
+    assert!(preferences.iter().all(|name| shot.has(name)), "{shot:?}");
+    assert!(!shot.has("Settings…") && !shot.has("Toggle Structure Marks"), "{shot:?}");
 }
 
 #[test]
@@ -917,19 +1007,19 @@ fn change_decorations_previews_a_look_of_typehints_goes_back_on_escape_and_keeps
 }
 
 #[test]
-fn change_hex_structure_lists_the_looks_of_a_files_fields_and_keeps_a_pick() {
+fn change_structure_marks_lists_the_looks_of_a_files_fields_and_keeps_a_pick() {
     let (screen, mut app) = window("hex-fields-picker", &[("a.txt", "a\n")]);
     with_settings(&screen, &mut app, &[]);
     let shot = command(&screen, &mut app, "Change Decorations");
-    assert!(shot.has("Change Hex Structure") && shot.has("Boxes"), "{shot:?}");
+    assert!(shot.has("Change Structure Marks") && shot.has("Boxes"), "{shot:?}");
     let picks = vec![
-        vec![egui::Event::Text("hex".into())],
+        vec![egui::Event::Text("marks".into())],
         vec![press(egui::Key::Enter)],
         vec![],
         vec![egui::Event::Text("zebra".into())],
     ];
     let shot = frames(&screen, &mut app, picks);
-    assert!(shot.has("Hex Structure ›") && shot.has("Zebra Stripes"), "{shot:?}");
+    assert!(shot.has("Structure Marks ›") && shot.has("Zebra Stripes"), "{shot:?}");
     assert_eq!(
         ui::decorations(&screen.ctx).structure,
         ui::Structure::Zebra,
@@ -1326,7 +1416,10 @@ fn the_sidebar_hides_at_its_shortcut_and_shows_again_at_the_toggle_before_the_fi
     let (screen, mut app) = window("sidebar-toggle", &[("a.txt", "a")]);
     let shot = screen.draw(Vec::new(), |ui| app.draw(ui));
     assert!(shot.has("Filter files"), "{shot:?}");
-    screen.draw(vec![ui::testing::key(egui::Key::B, Modifiers::COMMAND)], |ui| app.draw(ui));
+    let shortcut = Command::ToggleSidebar.keys()[0];
+    let mac = if cfg!(target_os = "macos") { Modifiers::MAC_CMD } else { Modifiers::NONE };
+    let press = ui::testing::key(shortcut.logical_key, shortcut.modifiers | mac);
+    screen.draw(vec![press], |ui| app.draw(ui));
     let shot = screen.draw(Vec::new(), |ui| app.draw(ui));
     assert!(!shot.has("Filter files"), "{shot:?}");
     let toggle = egui::pos2(17.0, 16.0);
@@ -2911,6 +3004,10 @@ fn next_problem_and_previous_problem_walk_the_tallied_findings_by_file_and_hold_
     assert!(shot.has("x is missing"), "{shot:?}");
     let (_, _, shot) = step(&mut app, press(egui::Key::Escape));
     assert!(!shot.has("x is missing"));
+    let shot = frames(&screen, &mut app, vec![in_palette("").remove(0), vec![]]);
+    let row = |name: &str| shot.find(name).pos.y;
+    assert!(row("WINDOW") < row("Next Problem"), "{shot:?}");
+    assert!(row("Previous Problem") < row("Toggle Sidebar"), "{shot:?}");
 }
 
 #[test]

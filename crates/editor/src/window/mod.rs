@@ -48,7 +48,7 @@ use crate::features::containers::Containers;
 use crate::features::context::item_card;
 use crate::features::files::explorer::{self, Explorer, ExplorerCtx};
 use crate::features::files::sidebar;
-use crate::features::files::skeleton::Skeleton;
+use crate::features::files::skeleton::{self, Skeleton};
 use crate::features::files::tree::{FileTree, RESCAN};
 use crate::features::git::Git;
 use crate::features::git::page::DIFF;
@@ -117,7 +117,7 @@ const WAIT_BLOCKED: [Command; 8] = [
     Command::OpenSettings,
 ];
 /// The commands that the palette does not list because they open it.
-const OPENERS: [Command; 3] = [Command::GoToFile, Command::ShowCommandPalette, Command::Settings];
+const OPENERS: [Command; 2] = [Command::GoToFile, Command::ShowCommandPalette];
 
 /// The commands that the palette leaves to their keys and menus.
 const OFF_PALETTE: [Command; 6] = [
@@ -3574,16 +3574,26 @@ impl Root {
             .filter(|&a| listing && palette(&a) && self.offers(a, On::Shown));
         let commands = applicable
             .map(|command| {
-                let CommandSpec { words, run, .. } = *command.spec();
+                let CommandSpec { keywords, run, .. } = *command.spec();
                 let (name, keys) = about(ui.ctx(), command);
                 let name = self.title(command).unwrap_or_else(|| name.into());
-                let muted = !self.runs(command, On::Shown);
+                // An empty diff still opens from the menus, where it goes on to follow the file shown.
+                let empty_diff = command == Command::OpenDiff && !self.has_diff();
+                let muted = empty_diff || !self.runs(command, On::Shown);
                 let choice = ui::input::Choice { name, keys, muted, ..Default::default() };
                 let view_specific = matches!(run, Run::View(Some(_), ..));
-                CommandRow { command, choice, words, view_specific }
+                CommandRow { command, choice, keywords, view_specific }
             })
             .collect();
         let places = if listing { self.window.places() } else { None };
+        let shown = self.window.tabs.active_tab();
+        let tab_label = match shown.map(|tab| (tab.id(), &tab.content)) {
+            Some((view, _)) if self.extensions.terminals.is_terminal(&self.window, view) => {
+                "Terminal"
+            }
+            Some((_, TabContent::Page)) => "Tab",
+            _ => "File",
+        };
         let Root { window, extensions, .. } = self;
         let branches = extensions.git.branches.as_ref().map(|rows| {
             let choice = |row: &crate::features::git::parse::BranchRow| BranchChoice {
@@ -3600,9 +3610,28 @@ impl Root {
         let active = window.tabs.active_path().map_or("", FilePath::as_str);
         let shell = extensions.terminals.shell_of(active).map(Path::to_path_buf);
         let tint = extensions.recents.pick(window);
-        let ctx =
-            PaletteCtx { commands, listing, destinations, window, places, branches, shell, tint };
+        let ctx = PaletteCtx {
+            commands,
+            tab_label,
+            listing,
+            destinations,
+            window,
+            places,
+            branches,
+            shell,
+            tint,
+        };
         let effect = extensions.palette.show(ui, ctx);
+        let (palette, skeleton) = (&mut extensions.palette, &mut extensions.tree.skeleton);
+        let called = palette.query.trim_start_matches('>').trim() == skeleton::CALL;
+        // A window without a folder has no place for the mascot.
+        let placed = !window.folders.is_empty() && !skeleton.suppressed();
+        if palette.open && palette.picker.is_none() && called && placed {
+            palette.open = false;
+            palette.query.clear();
+            skeleton.call(ui.input(|i| i.time));
+            ui.ctx().request_repaint();
+        }
         if let Some(pick) = extensions.palette.take_tint() {
             extensions.recents.choose(window, pick);
         }

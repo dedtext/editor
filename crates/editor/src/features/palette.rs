@@ -17,8 +17,10 @@ use crate::workspace::FilePath;
 use crate::workspace::{files, folders, paths};
 
 mod pickers;
+pub(crate) mod sections;
 
 use pickers::Preview;
+use sections::{Section, by_section};
 
 /// The most files that Go to File lists.
 pub(crate) const FOUND: usize = 200;
@@ -81,7 +83,7 @@ pub(crate) struct CommandRow {
     pub(crate) command: Command,
     pub(crate) choice: Choice,
     /// The words besides those of the name of the command that find the command.
-    pub(crate) words: &'static str,
+    pub(crate) keywords: &'static str,
     /// Whether it applies only to some views and so wins a tie of fit over a window's command.
     pub(crate) view_specific: bool,
 }
@@ -90,6 +92,8 @@ pub(crate) struct CommandRow {
 pub(crate) struct PaletteCtx<'a> {
     /// Each command that applies to the file shown, in the order of [`crate::window::commands::COMMANDS`].
     pub(crate) commands: Vec<CommandRow>,
+    /// The name of the section of the commands on the tab shown.
+    pub(crate) tab_label: &'static str,
     /// The findings of the tree's last walk.
     pub(crate) listing: &'a files::Listing,
     pub(crate) destinations: &'a Destinations,
@@ -142,14 +146,14 @@ pub(crate) enum Picker {
     /// The looks of a server's hints in code.
     Typehints,
     /// The looks of the fields of a file's structure in its bytes.
-    HexStructure,
+    StructureMarks,
 }
 
 impl Picker {
     /// The list that Escape goes back to.
     pub(crate) fn parent(self) -> Option<Picker> {
         match self {
-            Picker::Typehints | Picker::HexStructure => Some(Picker::Decorations),
+            Picker::Typehints | Picker::StructureMarks => Some(Picker::Decorations),
             _ => None,
         }
     }
@@ -236,7 +240,7 @@ impl Palette {
             Some(Picker::Typehints) => {
                 return self.show_looks::<ui::Typehints>(ui, &mut ctx.window.shared.settings);
             }
-            Some(Picker::HexStructure) => {
+            Some(Picker::StructureMarks) => {
                 return self.show_looks::<ui::Structure>(ui, &mut ctx.window.shared.settings);
             }
             None => {}
@@ -301,6 +305,23 @@ impl Palette {
         let choose = |query: &str| -> (Vec<Choice>, Option<Tally>) {
             if let Some(command) = query.strip_prefix('>') {
                 let filter = files::Filter::new(command);
+                if filter.is_empty() {
+                    let found = by_section(&actions, &self.recent);
+                    let label = |at: usize, section: Section| match section {
+                        _ if at > 0 && found[at - 1].0 == section => "",
+                        Section::Recent => "",
+                        Section::Tab => ctx.tab_label,
+                        Section::Window => "Window",
+                    };
+                    let choices = (found.iter().enumerate())
+                        .map(|(at, &(section, row))| Choice {
+                            label: label(at, section).into(),
+                            ..row.choice.clone()
+                        })
+                        .collect();
+                    *ranked.borrow_mut() = found.iter().map(|(_, row)| row.command).collect();
+                    return (choices, None);
+                }
                 let found = rank(command, &actions, &self.recent);
                 let choices = (found.iter())
                     .map(|l| Choice {
@@ -379,9 +400,12 @@ impl Palette {
             }));
         }
         if let Some(command) = command {
-            self.recent.retain(|&c| c != command);
-            self.recent.insert(0, command);
-            self.recent.truncate(RECENT_MOST);
+            // Settings… keeps its own place at the head of its section.
+            if command != Command::Settings {
+                self.recent.retain(|&c| c != command);
+                self.recent.insert(0, command);
+                self.recent.truncate(RECENT_MOST);
+            }
             Some(Effect::Command(command))
         } else {
             let path = path.filter(|_| !query.starts_with('>'));
@@ -500,32 +524,26 @@ impl Palette {
 
 /// Ranks the commands of `rows` that `query` matches, best first.
 ///
-/// A command that cannot run is left out while nothing is searched, and follows every one that can once something is.
-/// With nothing searched, the commands of `recent` lead in its order. A search ranks a match in a command's name over a
-/// match that needs its other words, then by [`files::Fit`], then a command of some views over a window's. The commands
-/// of `recent` settle a tie, and the order of `rows` settles the rest.
+/// A command that cannot run follows every one that can. A match in a command's name comes before a match that needs its
+/// other words, then by [`files::Fit`], then a command of some views before a window's. The commands of `recent` settle
+/// a tie, and the order of `rows` settles the rest. `Settings…` is left out because it only starts a search.
 pub(crate) fn rank<'a>(
     query: &str,
     rows: &'a [CommandRow],
     recent: &[Command],
 ) -> Vec<&'a CommandRow> {
     let filter = files::Filter::new(query);
-    let searched = !filter.is_empty();
     let recency = |command| recent.iter().position(|&r| r == command).unwrap_or(usize::MAX);
     let mut found: Vec<_> = (rows.iter().enumerate())
-        .filter(|(_, l)| searched || !l.choice.muted)
+        .filter(|(_, l)| l.command != Command::Settings)
         .filter_map(|(at, l)| {
             let in_name = filter.matches(&l.choice.name);
-            if !in_name && !filter.matches(&format!("{} {}", l.choice.name, l.words)) {
+            if !in_name && !filter.matches(&format!("{} {}", l.choice.name, l.keywords)) {
                 return None;
             }
             let fit = if in_name { filter.fit(&l.choice.name) } else { files::Fit::default() };
             let tie = (recency(l.command), at);
-            let key = match searched {
-                true => (l.choice.muted, !in_name, fit, !l.view_specific, tie),
-                false => (false, false, files::Fit::default(), false, tie),
-            };
-            Some((key, l))
+            Some(((l.choice.muted, !in_name, fit, !l.view_specific, tie), l))
         })
         .collect();
     found.sort_by_key(|(key, _)| *key);
