@@ -1,0 +1,31 @@
+#!/bin/sh
+# commit-msg FILE
+#
+# Checks a commit message against the rules of AGENTS.md. FILE may be - for stdin.
+# `git config core.hooksPath scripts/hooks` makes git run it on each commit.
+#   - The prose, the type and the scope are left to prosecop, and are not checked when it is not installed.
+#   - A message that git writes for a merge, a revert or a fixup is not checked.
+set -eu
+[ $# -eq 1 ] || { echo "usage: commit-msg FILE, or - for stdin" >&2; exit 2; }
+
+# `git commit --verbose` puts the diff below a scissors line.
+message=$(cat -- "$1" | sed '/^# -* >8 -*$/,$d' | git stripspace --strip-comments)
+subject=$(printf '%s\n' "$message" | head -n 1)
+case $subject in
+  '' | 'Merge '* | 'Revert "'* | 'fixup! '* | 'squash! '* | 'amend! '*) exit 0 ;;
+esac
+
+failed=0
+reject() {
+  echo "commit-msg: $1" >&2
+  failed=1
+}
+length=$(printf '%s' "$subject" | wc -m | tr -d ' ')
+[ "$length" -le 80 ] || reject "the subject has $length characters and may have at most 80"
+if printf '%s\n' "$message" | tail -n +2 | grep -Eivq '^(signed-off-by:.*)?$'; then
+  reject "the message may only have a Signed-off-by line below its subject"
+fi
+if command -v prosecop >/dev/null; then
+  printf '%s\n' "$message" | prosecop claude@5 --commit - --scope >&2 || failed=1
+fi
+[ "$failed" -eq 0 ] || { echo "commit-msg: rejected \"$subject\"" >&2; exit 1; }

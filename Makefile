@@ -1,4 +1,4 @@
-.PHONY: build install dist run test bench bench-dist lint lint-prose lint-rust lint-network lint-windows fmt
+.PHONY: build install dist run test bench bench-dist lint lint-prose lint-commits lint-rust lint-network lint-windows fmt
 build:
 	cargo build
 
@@ -32,10 +32,17 @@ bench:
 bench-dist:
 	PROFILE=dist scripts/bench
 
-lint: lint-prose lint-rust lint-network lint-windows
+lint: lint-prose lint-commits lint-rust lint-network lint-windows
 
 lint-prose:
 	prosecop claude@5,rust --exclude crates/lex/samples .
+
+# Lint the message of each commit that is not on `main`
+lint-commits:
+	@commits=$$(git rev-list --no-merges main..HEAD) || exit 1; failed=0; \
+	for commit in $$commits; do \
+		git show -s --format=%B $$commit | scripts/hooks/commit-msg - || failed=1; \
+	done; exit $$failed
 
 lint-rust:
 	cargo clippy --workspace --all-targets --all-features -- -D warnings

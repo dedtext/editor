@@ -62,6 +62,7 @@ Commit message must be one line (max 80 chars).
   - no body and no attribution trailer such as `Co-Authored-By`.
   - The type is one of `feat`, `fix`, `perf`, `refactor`, `docs`, `test` or `chore`.
   - The scope is the crate that it changes, `editor`, `ui`, `lex` or `dissect`.
+  - `make lint` checks the messages of a branch. `git config core.hooksPath scripts/hooks` checks each one as it is made.
 
 ### Licenses
 
