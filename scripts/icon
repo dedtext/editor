@@ -6,7 +6,7 @@
 # With WORD, it first draws Editor.icon's layers again with WORD at the end of the prompt line.
 # Cute.icon's layers are drawn by icon-cute.swift, which runs before each render of that document.
 # The Dock shows an icon that the app sets as it is, so icon-dock.swift shapes it the way the system shapes the
-# icon of a bundle.
+# icon of a bundle. Design generation 26 lights the icon's edge the way macOS 26 lights the bundle's.
 set -eu
 usage() { echo "usage: icon [-n NAME] [WORD], where NAME is the document and WORD is the name that it spells" >&2; exit 2; }
 name=Editor
@@ -31,6 +31,6 @@ size=512 body=412
 work=$(mktemp -d "${TMPDIR:-/tmp}/icon.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 "$ictool" "$icon" --export-image --output-file "$work/body.png" --platform macOS --rendition Default \
-  --width $body --height $body --scale 1 >/dev/null
+  --width $body --height $body --scale 1 --design-generation 26 >/dev/null
 swift "$root/scripts/icon-dock.swift" "$work/body.png" "$icon/Assets/sheet.svg" "$png" $size
 echo "icon: rendered $png"

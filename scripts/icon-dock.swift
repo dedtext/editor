@@ -5,7 +5,7 @@
 //   - it cuts BODY to the outline of the sheet, which is the first path of SHEET, so that the fold's corner is clear;
 //   - it fits the body into 824 of the grid's 1024 points;
 //   - it casts the shadow that actool gives an icon.
-// The system lights the whole edge of BODY, so the lower edge is dimmed to keep the sheet's bottom dark.
+// The light that the system puts along the edge of BODY stays, so that the icon matches the bundle's own.
 import CoreGraphics
 import Foundation
 import ImageIO
@@ -92,21 +92,6 @@ context.beginTransparencyLayer(auxiliaryInfo: nil)
 addOutline()
 context.clip()
 context.draw(body, in: frame)
-
-// Nested bands along the edge each add a little shade, which deepens toward the edge and toward the bottom.
-let bands = 8, depth: CGFloat = 16, darkest: CGFloat = 0.9
-let shade = CGGradient(
-  colorsSpace: sRGB, colors: [CGColor(gray: 0, alpha: 0), CGColor(gray: 0, alpha: darkest / CGFloat(bands))] as CFArray,
-  locations: [0, 1])!
-for band in 1...bands {
-  context.saveGState()
-  addOutline()
-  context.setLineWidth(2 * depth * CGFloat(band) / CGFloat(bands) * scale)
-  context.replacePathWithStrokedPath()
-  context.clip()
-  context.drawLinearGradient(shade, start: CGPoint(x: 0, y: frame.midY), end: CGPoint(x: 0, y: frame.minY), options: [])
-  context.restoreGState()
-}
 context.endTransparencyLayer()
 
 guard let image = context.makeImage(),
