@@ -1860,7 +1860,8 @@ fn a_restart_and_a_reopened_window_bring_back_each_web_tab_in_its_pane() {
     let (_screen, mut app) = opened_in("web-restart", &[("a.txt", "a\n")], "a.txt");
     app.apply(None, [crate::window::Effect::Browse("https://example.com/".into())]);
     let pages = app.hand_over().unwrap().pages;
-    let page = crate::system::state::WebTab { url: "https://example.com/".into(), pane: 1 };
+    let page =
+        crate::system::state::WebTab { url: "https://example.com/".into(), pane: 1, shown: false };
     assert_eq!(pages, [page]);
     let (later_screen, mut later) = opened_in("web-restarted", &[("a.txt", "a\n")], "a.txt");
     crate::features::browser::arrive(later.window.id, pages);
@@ -1872,6 +1873,17 @@ fn a_restart_and_a_reopened_window_bring_back_each_web_tab_in_its_pane() {
     app.record_closed();
     let closed = app.extensions.recents.history.state().closed.first().cloned().unwrap();
     assert_eq!(closed.pages, app.extensions.browser.keep(&app.window));
+}
+
+#[cfg(feature = "webview")]
+#[test]
+fn a_web_tab_that_had_the_focus_takes_it_again_in_its_pane() {
+    let (screen, mut app) = opened_in("web-shown", &[("a.txt", "a\n")], "a.txt");
+    let page = |url: &str, shown| crate::system::state::WebTab { url: url.into(), pane: 1, shown };
+    let pages = vec![page("https://example.com/", true), page("https://example.org/", false)];
+    crate::features::browser::arrive(app.window.id, pages.clone());
+    screen.draw(Vec::new(), |ui| app.draw(ui));
+    assert_eq!(app.extensions.browser.keep(&app.window), pages);
 }
 
 #[test]

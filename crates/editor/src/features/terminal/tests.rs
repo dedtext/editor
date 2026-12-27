@@ -472,7 +472,8 @@ mod shell {
         let folder = dunce::canonicalize(app.root()).unwrap();
         let folder = FilePath::from(&*folder);
         until(&screen, &mut app, |app| {
-            app.extensions.terminals.text(&path).contains(folder.as_str())
+            // A long path wraps onto a second row.
+            app.extensions.terminals.text(&path).replace('\n', "").contains(folder.as_str())
         });
     }
 
@@ -1102,10 +1103,12 @@ mod shell {
         session.screen.as_mut().unwrap().feed(lines.as_bytes());
         let shot = screen.draw(Vec::new(), |ui| app.draw(ui));
         let start = |text: &str| {
-            let row = shot.texts.iter().find(|t| t.text.starts_with(text)).unwrap();
+            let row = shot.texts.iter().rfind(|t| t.text.starts_with(text)).unwrap();
             row.rect.left_center() + egui::vec2(10.0, 0.0)
         };
-        let (file, url) = (start(notes.as_str()), start("https://"));
+        // A long path wraps here too, so its row is found by the start of the path. The terminal is drawn last.
+        let head: String = notes.chars().take(20).collect();
+        let (file, url) = (start(&head), start("https://"));
         let menu = frames(&screen, &mut app, vec![ui::testing::right_click(url), vec![]]);
         for row in ["Open in Browser", "Copy Link"] {
             assert!(menu.has(row), "{row} in {:?}", menu.texts());

@@ -184,14 +184,17 @@ impl Terminals {
     ///
     /// Each output is empty unless `output` is set.
     pub(crate) fn keep(&self, window: &Window, output: bool) -> (Vec<ClosedTerminal>, Vec<String>) {
-        let sessions = window.tabs.iter().filter_map(|tab| self.sessions.get(tab.path()));
+        let active = window.tabs.active();
+        let sessions =
+            window.tabs.iter().filter_map(|tab| Some((tab.id(), self.sessions.get(tab.path())?)));
         sessions
-            .map(|session| {
+            .map(|(view, session)| {
                 let title = restore::hidden(&session.title());
                 let closed = ClosedTerminal {
                     folder: session.folder_now().to_path_buf(),
                     title,
                     shell: session.shell.clone(),
+                    shown: active == Some(view),
                     output: None,
                 };
                 let screen = session.screen.as_ref().filter(|_| output);
@@ -202,8 +205,10 @@ impl Terminals {
     }
 
     /// Brings back the terminals of a closed window as shells that are not running.
+    ///
+    /// The terminal that had the focus takes it again.
     fn restore(&mut self, window: &mut Window, closed: Vec<ClosedTerminal>) {
-        let active = window.tabs.active_path().cloned();
+        let mut active = window.tabs.active();
         let choices = published().terminal.clone();
         for closed in closed {
             self.next += 1;
@@ -215,10 +220,15 @@ impl Terminals {
             session.restored =
                 Some(format!("{}{}", restore::marker(output.saved), output.text).into_bytes());
             self.sessions.insert(path.clone(), session);
-            window.tabs.push(Tab::new(path, None, TabContent::Page));
+            let tab = Tab::new(path, None, TabContent::Page);
+            if closed.shown {
+                active = Some(tab.id());
+                window.focus.move_to(active);
+            }
+            window.tabs.push(tab);
         }
         if let Some(active) = active {
-            window.tabs.show(&active);
+            window.tabs.show_view(active);
         }
     }
 

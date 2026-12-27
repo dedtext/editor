@@ -732,11 +732,15 @@ impl Root {
             (None, None) => {}
         }
         let id = self.window.id;
-        browser::arrive(id, opened.pages);
+        let (mut pages, mut terminals) = (opened.pages, opened.terminals);
+        if shown.is_some() {
+            pages.iter_mut().for_each(|page| page.shown = false);
+            terminals.iter_mut().for_each(|terminal| terminal.shown = false);
+        }
+        browser::arrive(id, pages);
         crate::window::popout::arrive(id, opened.popouts);
         // A terminal stays open as its folder closes, so it does not come back a second time with its folder.
         let (open, _) = self.extensions.terminals.keep(&self.window, false);
-        let mut terminals = opened.terminals;
         terminals.retain(|closed| !open.iter().any(|open| open.folder == closed.folder));
         terminal::restore::queue(id, terminals);
     }
@@ -1038,6 +1042,39 @@ mod tests {
         assert_eq!(file_names(&next), ["a.txt", "b.txt"]);
         assert_eq!(next.tabs.active_path(), Some(&next.at("a.txt")));
         assert!(!next.runs(Command::ReopenClosedWindow, On::Shown));
+    }
+
+    #[test]
+    fn a_workspace_brings_back_the_terminal_shown_unless_the_window_shows_a_tab() {
+        let (screen, mut app) = opened_in("terminal-back", &[("a.txt", "a\n")], "a.txt");
+        let root = app.root().to_path_buf();
+        let shell = |title: &str, shown| ClosedTerminal {
+            folder: root.clone(),
+            title: title.into(),
+            shown,
+            ..ClosedTerminal::default()
+        };
+        let terminals = vec![shell("one", false), shell("two", true), shell("three", false)];
+        let folders = vec![root.clone()];
+        let closed = Opened { folders, terminals, ..Opened::default() };
+        let focus_flags = |app: &Root| {
+            let (terminals, _) = app.extensions.terminals.keep(&app.window, false);
+            terminals.into_iter().map(|terminal| terminal.shown).collect::<Vec<_>>()
+        };
+        let view = app.tabs.active();
+        app.restore_tabs(&screen.ctx, closed.clone(), false);
+        frames(&screen, &mut app, vec![Vec::new()]);
+        assert_eq!((app.tabs.active(), focus_flags(&app)), (view, vec![false; 3]));
+        app.close();
+        let (next_screen, mut next) = bare(&root);
+        next.extensions.recents.history.change(Event::OpenedWorkspace(vec![root.clone()]));
+        next.extensions.recents.history.change(Event::Closed(closed));
+        next.open_recent(&next_screen.ctx, &Recent::Workspace(vec![root.clone()]));
+        frames(&next_screen, &mut next, vec![Vec::new(); 2]);
+        assert_eq!(focus_flags(&next), [false, true, false]);
+        next.record_closed();
+        let stored = &next.extensions.recents.history.state().tabs[&root];
+        assert_eq!(stored.terminals.iter().filter(|t| t.shown).count(), 1);
     }
 
     #[test]

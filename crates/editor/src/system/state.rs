@@ -197,7 +197,16 @@ impl History {
                 },
             };
             stored.files.extend(window.files.iter().filter(|file| owns(file)).cloned());
-            stored.terminals.extend(window.terminals.iter().filter(|t| owns(&t.folder)).cloned());
+            let terminals: Vec<_> =
+                window.terminals.iter().filter(|t| owns(&t.folder)).cloned().collect();
+            // The tab shown last in the folder replaces the one from before, whichever kind each is.
+            if terminals.iter().any(|t| t.shown) {
+                stored.active = None;
+            }
+            if stored.active.is_some() || terminals.iter().any(|t| t.shown) {
+                stored.terminals.iter_mut().for_each(|t| t.shown = false);
+            }
+            stored.terminals.extend(terminals);
             (stored.folders, stored.batch) = (vec![folder.clone()], None);
             self.tabs.insert(folder.clone(), stored);
         }
@@ -205,10 +214,12 @@ impl History {
 
     /// Lists the tabs that come back as `folders` open in a window.
     ///
-    /// Where the folders open the `workspace`, the tabs outside every folder come back with the first.
+    /// Where the folders open the `workspace`, the tabs outside every folder come back with the first. At most one tab
+    /// is the one shown, which is that of the first folder that has one.
     pub fn tabs_of(&self, folders: &[PathBuf], workspace: bool) -> Opened {
         let mut opened = Opened { folders: folders.to_vec(), ..Opened::default() };
-        let mut active = Vec::new();
+        // The file shown of each folder, whether a page of it was shown, and its terminals among those of `opened`.
+        let mut shown = Vec::new();
         for (at, folder) in folders.iter().enumerate() {
             let Some(stored) = self.tabs.get(folder) else { continue };
             let leads = workspace && at == 0;
@@ -217,15 +228,27 @@ impl History {
                 None => leads && innermost(&stored.folders, path).is_none(),
             };
             opened.files.extend(stored.files.iter().filter(|file| returns(file)).cloned());
+            let start = opened.terminals.len();
             opened
                 .terminals
                 .extend(stored.terminals.iter().filter(|t| returns(&t.folder)).cloned());
-            active.extend(stored.active.clone());
             if leads {
                 (opened.pages, opened.popouts) = (stored.pages.clone(), stored.popouts.clone());
             }
+            let page = leads && stored.pages.iter().any(|page| page.shown);
+            shown.push((stored.active.clone(), page, start..opened.terminals.len()));
         }
-        opened.active = active.into_iter().find(|file| opened.files.contains(file));
+        let first = shown.into_iter().find(|(active, page, terminals)| {
+            active.as_ref().is_some_and(|file| opened.files.contains(file))
+                || *page
+                || opened.terminals[terminals.clone()].iter().any(|t| t.shown)
+        });
+        let (active, page, terminals) = first.unwrap_or_default();
+        opened.active = active.filter(|file| opened.files.contains(file));
+        opened.pages.iter_mut().for_each(|p| p.shown &= page);
+        for (at, terminal) in opened.terminals.iter_mut().enumerate() {
+            terminal.shown &= terminals.contains(&at);
+        }
         opened
     }
 
@@ -285,7 +308,7 @@ pub struct OpenWindow {
 pub struct Opened {
     pub folders: Vec<PathBuf>,
     pub files: Vec<PathBuf>,
-    /// The file of the tab that had the focus.
+    /// The file of the tab that had the focus, or none where a terminal or a web page had it.
     pub active: Option<PathBuf>,
     pub terminals: Vec<ClosedTerminal>,
     pub pages: Vec<WebTab>,
@@ -302,6 +325,8 @@ pub struct WebTab {
     pub url: String,
     /// The index of the tab's pane.
     pub pane: usize,
+    /// Whether the tab had the focus.
+    pub shown: bool,
 }
 
 /// A linked tab that shows in a window of its own.
@@ -336,6 +361,8 @@ pub struct ClosedTerminal {
     pub title: String,
     /// The program of its shell.
     pub shell: PathBuf,
+    /// Whether its tab had the focus.
+    pub shown: bool,
     /// The name of the file in the cache that keeps its cleaned output.
     pub output: Option<String>,
 }
@@ -977,6 +1004,37 @@ mod tests {
         assert_eq!((added.files, added.active), (vec!["/web/w".into()], window.active));
         assert_eq!(added.terminals, [shell("/web/src")]);
         assert_eq!(history.tabs_of(&both, true).files, ["/api/b", "/web/w"].map(PathBuf::from));
+    }
+
+    #[test]
+    fn at_most_one_tab_of_the_folders_that_open_together_is_shown() {
+        let mut history = History::default();
+        let [api, web] = ["/api", "/web"].map(PathBuf::from);
+        let both = vec![api.clone(), web.clone()];
+        let shell = |folder: &str, shown| ClosedTerminal {
+            folder: folder.into(),
+            shown,
+            ..Default::default()
+        };
+        let focus_flags =
+            |opened: &Opened| opened.terminals.iter().map(|t| t.shown).collect::<Vec<_>>();
+        history.apply(&Event::OpenedWorkspace(both.clone()));
+        let file = Opened {
+            folders: both.clone(),
+            files: vec!["/web/w".into()],
+            active: Some("/web/w".into()),
+            terminals: vec![shell("/api", false), shell("/web", false)],
+            ..Opened::default()
+        };
+        history.apply(&Event::Closed(file.clone()));
+        let terminals = vec![shell("/api", false), shell("/web", true)];
+        history.apply(&Event::Closed(Opened { active: None, terminals, ..file }));
+        let opened = history.tabs_of(&both, true);
+        assert_eq!((opened.active.clone(), focus_flags(&opened)), (None, vec![false, true]));
+        let api_window = Opened { terminals: vec![shell("/api", true)], ..on("/api", None) };
+        history.apply(&Event::Closed(api_window));
+        assert_eq!(focus_flags(&history.tabs_of(&both, true)), [true, false]);
+        assert_eq!(focus_flags(&history.tabs_of(&[web], false)), [true]);
     }
 
     #[test]

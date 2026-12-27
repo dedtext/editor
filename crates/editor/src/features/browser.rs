@@ -84,7 +84,12 @@ impl Browser {
     pub(crate) fn keep(&self, window: &Window) -> Vec<WebTab> {
         let panes = window.tabs.panes().iter().enumerate();
         let tabs = panes.flat_map(|(pane, tabs)| tabs.tabs.iter().map(move |tab| (pane, tab)));
-        tabs.filter_map(|(pane, tab)| Some(WebTab { url: self.url(tab.path())?, pane })).collect()
+        let active = window.tabs.active();
+        tabs.filter_map(|(pane, tab)| {
+            let shown = active == Some(tab.id());
+            Some(WebTab { url: self.url(tab.path())?, pane, shown })
+        })
+        .collect()
     }
 
     /// Draws the page of the tab of `view`.
@@ -104,11 +109,15 @@ impl Extension for Browser {
             let at = arriving.iter().position(|(id, _)| *id == window.id);
             at.map(|at| arriving.remove(at).1)
         };
-        let (ctx, active) = (window.ctx.clone(), window.tabs.active());
+        let (ctx, mut active) = (window.ctx.clone(), window.tabs.active());
         let arrives = arriving.is_some();
-        for WebTab { url, pane } in arriving.into_iter().flatten() {
+        for WebTab { url, pane, shown } in arriving.into_iter().flatten() {
             let pane = if pane == 0 { 0 } else { window.tabs.other_pane(0) };
             self.open(&ctx, window, pane, &url);
+            if shown {
+                window.tabs.focus(pane);
+                active = window.tabs.active();
+            }
         }
         if let Some(active) = active.filter(|_| arrives) {
             window.tabs.show_view(active);
