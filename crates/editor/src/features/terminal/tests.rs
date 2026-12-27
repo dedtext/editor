@@ -1203,23 +1203,30 @@ mod shell {
     ///
     /// The command sleeps `seconds` before it ends.
     ///
-    /// The test's shell does not mark its prompts, so the command marks them. The session names a shell that the editor
-    /// marks, so that the page shows the marks and the timer.
+    /// The test's shell does not mark its prompts, so the command marks them. The session's shell is a script named
+    /// `bash`, so that the page shows the marks and the timer.
     fn timed(
         name: &str,
         during: &str,
         seconds: &str,
         status: u8,
     ) -> (ui::testing::Screen, Root, String) {
+        use std::os::unix::fs::PermissionsExt;
         let (screen, mut app) = window(name, &[]);
         app.shared.limits.interactive = Duration::ZERO;
+        let script = "#!/bin/sh\nunset ENV\nexec /bin/sh -i\n";
+        let shell =
+            crate::testing::folder(&format!("{name}-shell"), &[("bash", script)]).join("bash");
+        std::fs::set_permissions(&shell, std::fs::Permissions::from_mode(0o755)).unwrap();
         app.run_command(&screen.ctx, Command::NewTerminal, On::Shown);
         let path = terminal_path(&app);
+        // The shell has its name before the first frame. A later name would add the gutter and resize the screen, and
+        // a shell that is resized draws its prompt again over the marks.
+        app.extensions.terminals.sessions.get_mut(path.as_str()).unwrap().shell = shell;
         until(&screen, &mut app, |app| app.extensions.terminals.text(&path).contains('$'));
-        let session = app.extensions.terminals.sessions.get_mut(path.as_str()).unwrap();
-        session.shell = "/bin/bash".into();
+        // Without job control, a busy macOS cannot fail to give a child a process group and print an error in the output.
         let marks = format!(
-            r"printf '\033]133;A\007$ timed\033]133;B\007\n\033]133;C\007'; {during}sleep {seconds}; printf '\033]133;D;{status}\007\033]133;A\007'"
+            r"set +m; printf '\033]133;A\007$ timed\033]133;B\007\n\033]133;C\007'; {during}sleep {seconds}; printf '\033]133;D;{status}\007\033]133;A\007'"
         );
         run(&screen, &mut app, &marks);
         (screen, app, path)
@@ -1269,7 +1276,11 @@ mod shell {
     #[test]
     fn hidden_output_leaves_a_row_that_shows_20_more_lines_from_the_end_and_then_all_of_them() {
         let (screen, mut app, path) = timed("terminal-hide", "seq 60; ", "0", 0);
-        until(&screen, &mut app, |app| app.extensions.terminals.text(&path).contains("\n60\n"));
+        until(&screen, &mut app, |app| {
+            let session = &app.extensions.terminals.sessions[path.as_str()];
+            let commands = session.screen.as_ref().map(|screen| screen.commands());
+            commands.is_some_and(|commands| commands.iter().any(|c| c.ended.is_some()))
+        });
         crate::testing::frames(&screen, &mut app, vec![Vec::new(); 3]);
         let hidden = |app: &Root| {
             let session = &app.extensions.terminals.sessions[path.as_str()];

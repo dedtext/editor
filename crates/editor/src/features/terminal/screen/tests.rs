@@ -280,6 +280,17 @@ fn the_output_of_a_command_ends_at_the_next_prompt_where_the_shell_erased_its_en
 }
 
 #[test]
+fn the_output_of_a_command_keeps_its_end_when_a_resize_draws_the_next_prompt_again() {
+    let mut screen = screen(40, 6);
+    screen
+        .feed(b"\x1b]133;A\x07% \x1b]133;B\x07seq 1 2\r\n\x1b]133;C\x071\r\n2\r\n\x1b]133;D;0\x07");
+    screen.feed(b"\x1b]133;A\x07% \x1b]133;B\x07");
+    assert_eq!(screen.output_lines(0), Some(1..3));
+    screen.feed(b"\r\x1b[K\x1b]133;A\x07% \x1b]133;B\x07");
+    assert_eq!(screen.output_lines(0), Some(1..3));
+}
+
+#[test]
 fn answers_whether_the_colors_are_dark_or_light_and_reports_a_change_after_mode_2031() {
     let mut screen = screen(20, 4);
     assert_eq!(replies(&mut screen, "\x1b[?996n"), "\x1b[?997;1n");

@@ -460,7 +460,8 @@ impl Screen {
     pub(crate) fn output_end(&self, at: usize) -> Option<Point> {
         let commands = &self.state.commands;
         let command = commands.get(at).filter(|command| command.ended.is_some())?;
-        let next = || self.resolve(&commands.get(at + 1)?.prompt);
+        // A resize makes the shell erase the next prompt and mark it again, so a later command can hold the mark.
+        let next = || commands.iter().skip(at + 1).find_map(|next| self.resolve(&next.prompt));
         command.end.as_ref().and_then(|end| self.resolve(end)).or_else(next)
     }
 
