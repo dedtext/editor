@@ -6,10 +6,13 @@
 # `install` builds with the release profile, puts the bundle in ~/Applications and links the command `ded` to the
 # executable inside. Its identifier ends in `.local`, so that macOS keeps its permissions apart from a published Ded.
 #
-# `dist` builds with the dist profile and zips the bundle in target/dist.
+# `dist` builds with the dist profile and zips the bundle in target/dist. With a Developer ID key it also has Apple
+# notarize the bundle, and it fails if Apple does not. DED_NOTARY names the keychain profile that holds the login for
+# this, which is `ded` by default. `xcrun notarytool store-credentials ded` creates it.
 #
 # The key that signed the last bundle signs the next one. A key that codesign may use without a prompt comes after it.
-# DED_SIGN names another key by its name or hash. The bundle has an ad hoc signature where the key cannot sign it.
+# DED_SIGN names another key by its name or hash. The bundle has an ad hoc signature where there is no key. Where the key
+# cannot sign it, `install` also leaves an ad hoc signature and `dist` fails.
 set -eu
 usage() { echo "usage: macos install|dist" >&2; exit 2; }
 [ $# -eq 1 ] || usage
@@ -127,13 +130,41 @@ if [ -z "$key" ]; then
     fi
   fi
 fi
+# Apple only notarizes a bundle that has the hardened runtime and a timestamp from its server.
+case $1 in
+  install) runtime='' timestamp=--timestamp=none ;;
+  dist) runtime='--options runtime' timestamp=--timestamp ;;
+esac
 problem=
 if [ -z "$key" ]; then
   problem=missing
-elif ! refusal=$(codesign --force --timestamp=none --sign "$key" "$new" 2>&1); then
+elif ! refusal=$(codesign --force $runtime "$timestamp" --sign "$key" "$new" 2>&1); then
   problem=refused
+  if [ "$1" = dist ]; then
+    printf '%s\n' "$refusal" >&2
+    echo "macos: the app could not be signed" >&2
+    exit 1
+  fi
 fi
-[ -z "$problem" ] || codesign --force --sign - "$new" 2>/dev/null
+[ -z "$problem" ] || codesign --force $runtime --sign - "$new" 2>/dev/null
+
+if [ "$1" = dist ] && codesign -dvv "$new" 2>&1 | grep -q '^Authority=Developer ID Application'; then
+  notary=${DED_NOTARY:-ded}
+  ditto -c -k --keepParent "$new" "$work/notarize.zip"
+  if ! xcrun notarytool submit "$work/notarize.zip" --keychain-profile "$notary" --wait; then
+    echo "macos: the app could not be sent to Apple to notarize" >&2
+    echo "macos: to save a login for it, run \`xcrun notarytool store-credentials $notary\`" >&2
+    exit 1
+  fi
+  # A submission that Apple rejects may still exit with success, but it leaves no ticket to staple.
+  if ! xcrun stapler staple "$new"; then
+    echo "macos: Apple did not notarize the app" >&2
+    echo "macos: to see why, run \`xcrun notarytool log ID --keychain-profile $notary\` with the id above" >&2
+    exit 1
+  fi
+elif [ "$1" = dist ]; then
+  problem=${problem:-development}
+fi
 
 [ ! -e "$app" ] || mv "$app" "$work/old.app"
 mv "$new" "$app"
