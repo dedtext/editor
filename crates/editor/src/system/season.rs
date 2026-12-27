@@ -61,14 +61,10 @@ pub fn local_time(secs: u64) -> libc::tm {
 
 /// Decodes the app's icon for a day that is in Hallowtide or not.
 ///
-/// The icon of a macOS bundle outside Hallowtide is empty, so that the Dock draws the bundle's own icon.
+/// A macOS bundle needs it too, because macOS fills the clear corner of the bundle's own icon.
 ///
-/// An icon that does not decode is empty, so that the system's icon of a bare executable shows and not egui's.
+/// An icon that does not decode is empty, so that the system's icon of the app shows and not egui's.
 pub fn icon(hallowtide: bool) -> egui::IconData {
-    #[cfg(target_os = "macos")]
-    if !hallowtide && super::finder::in_bundle() {
-        return egui::IconData::default();
-    }
     let png = if hallowtide { CUTE } else { EDITOR };
     eframe::icon_data::from_png_bytes(png).unwrap_or_default()
 }
