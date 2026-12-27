@@ -120,9 +120,12 @@ pub fn tabs_with_leading(
     let edge = ui.cursor().right();
     // The band may meet the window's rounded corner at its right, which its last control then follows.
     crate::window_corner::in_corner(&mut ui, crate::window_corner::Corner::TopRight, actions);
-    // The controls stand a gap in from each side. Without any, the tabs reach the band's end.
+    // The controls stand a gap in from each side, and the spacing after the last one is its gap from the tabs.
+    // Without any, the tabs reach the band's end.
     let has_controls = ui.cursor().right() < edge;
-    ui.add_space(if has_controls { t.gap } else { -t.gap });
+    if !has_controls {
+        ui.add_space(-t.gap);
+    }
     let ground = match over {
         Over::Code => t.syntax.ground,
         Over::Page => t.bg,

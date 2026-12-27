@@ -296,6 +296,31 @@ fn the_last_control_of_a_band_follows_the_window_corner_and_the_others_keep_thei
 }
 
 #[test]
+fn a_bands_controls_stand_as_far_from_the_tabs_as_from_each_other_and_the_bands_end() {
+    let (screen, t) = (Screen::new(vec2(480.0, 200.0)), Theme::dark());
+    let names: Vec<String> = (0..12).map(|k| format!("file_{k}.rs")).collect();
+    let tabs = labeled_tabs(&names.iter().map(String::as_str).collect::<Vec<_>>());
+    let mut controls = [Rect::NOTHING; 2];
+    let mut draw = || {
+        screen.draw(Vec::new(), |ui| {
+            let actions =
+                |ui: &mut Ui| controls = ["Last", "Other"].map(|name| ui.button(name).rect);
+            band::tabs_with_leading(ui, &mut 11, &tabs, band::Over::Code, |_| {}, actions);
+        })
+    };
+    (0..8).for_each(|_| _ = draw());
+    let shot = draw();
+    let stripe = shot.shapes.iter().find_map(|s| match &s.shape {
+        Shape::Rect(r) if r.rect.height() == 2.0 => Some(r.rect.intersect(s.clip_rect)),
+        _ => None,
+    });
+    let tabs_end = stripe.expect("the shown tab's stripe").right();
+    let [last, other] = controls;
+    let gaps = [480.0 - last.right(), last.left() - other.right(), other.left() - tabs_end];
+    assert!(gaps.iter().all(|gap| (gap - t.gap).abs() < 0.51), "the gaps are {gaps:?}");
+}
+
+#[test]
 fn a_band_row_ends_in_a_hairline_over_code_and_has_none_over_a_page() {
     let screen = Screen::new(WINDOW);
     let t = drawn_theme(&screen.ctx);
