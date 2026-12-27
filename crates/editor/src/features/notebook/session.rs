@@ -83,7 +83,9 @@ pub(crate) struct Execution {
     /// The printed text, which each frame's overlay shares.
     pub(crate) output: std::sync::Arc<Output>,
     /// The failing line from 0 of the file at the time of the run, and the message.
-    pub(crate) failure: Option<(usize, String)>,
+    ///
+    /// The line is none where Python itself ended, which no line is known to have caused.
+    pub(crate) failure: Option<(Option<usize>, String)>,
     pub(crate) face: Face,
     pub(crate) started: Instant,
     pub(crate) elapsed: Option<Duration>,
@@ -149,6 +151,8 @@ pub(crate) enum Activity {
     Last(SystemTime),
     /// It runs the cell with this name, for this long.
     Running(CellId, Duration),
+    /// Python is missing, is too old, or failed as the kernel started.
+    Unstarted,
     Exited,
 }
 
@@ -252,8 +256,8 @@ pub(crate) struct Session {
     latest: Latest,
     /// When Stop interrupted the cell that is running.
     interrupted: Option<Instant>,
-    /// Why Python exited without being asked to.
-    pub(crate) exited: Option<String>,
+    /// How Python ended without being asked to, [`Activity::Unstarted`] or [`Activity::Exited`].
+    exited: Option<Activity>,
     /// The folder of the workspace, and the notebook's path within it and in full.
     pub(crate) root: PathBuf,
     pub(crate) file: PathBuf,
@@ -376,6 +380,10 @@ impl Session {
     /// Requests a run of `target` by `mode` over `cells`.
     pub(crate) fn run(&mut self, cells: Vec<Snap>, target: Option<CellId>, mode: Mode) {
         self.exited = None;
+        // An analyzer that ended may start now, as once a person installs Python or picks another environment.
+        if self.analyzer.take_if(|analyzer| analyzer.end().is_some()).is_some() {
+            self.requested.clear();
+        }
         self.watching = true;
         // A cell run with what it needs is watched in its own place.
         self.following |= matches!(mode, Mode::All | Mode::Above | Mode::Below | Mode::Section(_));
@@ -692,14 +700,19 @@ impl Session {
                 work::End::Failed(why) => why.clone(),
                 _ => "Python exited".to_string(),
             };
-            if let Some((id, _)) = &self.running
-                && let Some(execution) = self.executions.get_mut(id)
-            {
-                execution.failure.get_or_insert((execution.line, why.clone()));
-                execution.face = Face::Failed;
-            }
-            self.exited = Some(why);
+            let started = self.kernel.as_ref().is_some_and(|k| k.python.is_some());
+            let stopped = self.interrupted.is_some();
+            let running = self.running.as_ref().map(|(id, _)| *id);
             self.end_kernel();
+            // A Python that exits because its cell was stopped did not fail.
+            if !stopped {
+                if let Some(execution) = running.and_then(|id| self.executions.get_mut(&id)) {
+                    execution.flush();
+                    execution.failure.get_or_insert((None, why));
+                    execution.face = Face::Failed;
+                }
+                self.exited = Some(if started { Activity::Exited } else { Activity::Unstarted });
+            }
             (self.queue, self.planned) = (VecDeque::new(), VecDeque::new());
         }
         let grace = work::limits(ctx).stop_grace;
@@ -882,6 +895,12 @@ impl Session {
                 }
                 self.python = Some(python);
             }
+            Message::Crash(text) => {
+                let running = self.running.as_ref().filter(|_| self.interrupted.is_none());
+                if let Some(execution) = running.and_then(|(id, _)| self.executions.get_mut(id)) {
+                    execution.add(Part::Stream(text));
+                }
+            }
             Message::Stream(id, text) => {
                 if let Some(execution) = self.executions.get_mut(&id) {
                     execution.add(Part::Stream(text));
@@ -987,9 +1006,11 @@ impl Session {
             }
             (Some(Kernel { python: Some(python), .. }), None) => Activity::Idle(python.clone()),
             (Some(_), None) => Activity::Starting,
-            (None, _) if self.exited.is_some() => Activity::Exited,
-            (None, _) => match self.last_run {
-                Some(at) if self.executions.values().all(|e| e.restored) => Activity::Last(at),
+            (None, _) => match (&self.exited, self.last_run) {
+                (Some(exited), _) => exited.clone(),
+                (None, Some(at)) if self.executions.values().all(|e| e.restored) => {
+                    Activity::Last(at)
+                }
                 _ => Activity::Nothing,
             },
         }
@@ -1163,7 +1184,7 @@ impl Execution {
                 let traceback = failure.traceback.trim_end_matches('\n');
                 let lines = traceback.split('\n').filter(|_| !traceback.is_empty());
                 lines.for_each(|line| self.line_of(line, false));
-                self.failure = Some((self.line + line.unwrap_or(0), failure.message.clone()));
+                self.failure = Some((Some(self.line + line.unwrap_or(0)), failure.message.clone()));
             }
         }
         match (self.parts.last_mut(), part) {

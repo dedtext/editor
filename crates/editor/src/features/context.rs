@@ -103,7 +103,7 @@ pub(crate) fn item_card(window: &Window, path: &str) -> Option<ItemCard> {
     });
     let dir = Path::new(path).parent().unwrap_or(&folder);
     let module = name_in(&folder, dir);
-    let second = current.and_then(|current| {
+    let second = current.filter(|current| !current.installed).and_then(|current| {
         let context = &current.name;
         let uses = Uses { module: &module, context, server, formatter: formatter.as_deref() };
         (resolved.context.uses)(&uses)

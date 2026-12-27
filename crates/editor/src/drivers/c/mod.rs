@@ -218,8 +218,9 @@ pub(crate) static BUILD: Context = Context {
         env: Vec::new(),
     }),
     bin: None,
+    installed: |_| false,
     uses: |_: &Uses| None,
-    other: Some(Other { label: "Other folder…", candidate }),
+    other: Some(Other { label: "Choose build folder…", candidate }),
 };
 
 /// Finds the build folders in `folder` that have a compilation database.
@@ -279,7 +280,13 @@ fn candidate(folder: &Path, build: &Path) -> Option<Candidate> {
     let cache = std::fs::read_to_string(build.join("CMakeCache.txt")).unwrap_or_default();
     let kind = cache.lines().find_map(|line| line.strip_prefix("CMAKE_BUILD_TYPE:STRING="));
     let detail = kind.unwrap_or_default().to_string();
-    Some(Candidate { path: build.to_path_buf(), item: name.clone(), name, detail })
+    Some(Candidate {
+        path: build.to_path_buf(),
+        item: name.clone(),
+        name,
+        detail,
+        installed: false,
+    })
 }
 
 #[cfg(test)]

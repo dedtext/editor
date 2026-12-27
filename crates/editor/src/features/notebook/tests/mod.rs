@@ -20,6 +20,8 @@ use crate::testing::{
 };
 
 mod images;
+#[cfg(unix)]
+mod python;
 mod variables;
 
 /// Measures the chars of `cell` that its block shows.

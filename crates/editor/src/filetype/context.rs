@@ -26,6 +26,8 @@ pub struct Context {
     pub launch: Option<fn(&Path) -> Launch>,
     /// The folder below a context that has its programs.
     pub bin: Option<&'static str>,
+    /// Whether every project on the machine shares the context at a path.
+    pub installed: fn(&Path) -> bool,
     /// Names what runs from the context on the second line of the card.
     pub uses: fn(&Uses) -> Option<String>,
     /// The row that picks a context which the search did not find.
@@ -34,7 +36,7 @@ pub struct Context {
 
 /// The row of a card that picks a context by the platform's open panel.
 pub struct Other {
-    /// The row's words, such as `Other folder…`.
+    /// The row's words, such as `Choose venv…`.
     pub label: &'static str,
     /// Describes the context at a path in a project's folder.
     pub candidate: fn(&Path, &Path) -> Option<Candidate>,
@@ -60,6 +62,11 @@ pub struct Candidate {
     pub item: String,
     /// The words at the right end of its row, such as `3.12.4`.
     pub detail: String,
+    /// Whether every project on the machine shares it.
+    ///
+    /// Homebrew's Python is one.
+    /// Its folder has other programs too, so the folder is not watched, and its tools give way to those on the `PATH`.
+    pub installed: bool,
 }
 
 /// The arguments and environment that a server or a kernel gets from its context at launch.

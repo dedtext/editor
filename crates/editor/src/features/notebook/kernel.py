@@ -67,6 +67,9 @@ def recapture():
         streams()
 
 
+# A failure as the kernel starts is told on the stderr that it started with, where the editor reads why a process ended.
+startup_errors = os.fdopen(os.dup(2), "w", 1, encoding="utf-8", errors="backslashreplace")
+sys.excepthook = lambda *error: traceback.print_exception(*error, file=startup_errors)
 os.dup2(capture, 1)
 os.dup2(capture, 2)
 sys.stdin = io.TextIOWrapper(io.FileIO(0, "r", closefd=False))
@@ -1100,7 +1103,8 @@ def inspected(name, value):
 
 # The kinds of value that an import or a definition binds, rather than data.
 DEFINITIONS = (types.ModuleType, type, types.FunctionType, types.BuiltinFunctionType, types.MethodType,
-               types.GenericAlias, types.UnionType)
+               # Python 3.8 has neither of these types, and Python 3.9 has only the first.
+               *(getattr(types, name) for name in ("GenericAlias", "UnionType") if hasattr(types, name)))
 
 
 def definition(value):
@@ -1147,6 +1151,8 @@ def look_up():
 
 
 threading.Thread(target=look_up, daemon=True).start()
+sys.excepthook = sys.__excepthook__
+startup_errors.close()
 send("hello", python=".".join(map(str, sys.version_info[:3])))
 while True:
     request = {}

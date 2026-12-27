@@ -285,12 +285,14 @@ impl Settings {
     /// Lists the folders whose changes look at a project again.
     ///
     /// They are the folders of the projects looked at, and of the contexts found, as `.venv` is in a workspace's.
+    /// An installed context is left out, since the folder of `/usr` is the whole disk.
     pub(crate) fn watched(&mut self) -> Option<BTreeSet<String>> {
         if !self.watched.changed(self.implied.revision() + self.contexts.revision()) {
             return None;
         }
         let projects = self.implied.iter().map(|((folder, _), _)| folder.as_path());
         let candidates = self.contexts.iter().flat_map(|(_, found)| &found.candidates);
+        let candidates = candidates.filter(|candidate| !candidate.installed);
         let contexts = candidates.filter_map(|candidate| candidate.path.parent());
         Some(projects.chain(contexts).map(|folder| FilePath::from(folder).to_string()).collect())
     }
@@ -921,6 +923,21 @@ mod tests {
         assert_eq!(count(&settings), 1, "a change outside the project leaves it");
         finish_look_after(&mut settings, &file, &[&root]);
         assert_eq!(count(&settings), 2);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_folder_of_an_installed_python_is_not_watched() {
+        let root = folder("settings-installed", &[("project/a.py", ""), ("usr/bin/python3", "")]);
+        let project = root.join("project");
+        let mut settings = Settings::default();
+        let scope = Scope::new(Kind::Python, Some(&project));
+        let file = (scope.clone(), FilePath::from(project.join("a.py")));
+        settings.choose_context(&scope, Some(&root.join("usr")));
+        finish_look(&mut settings, &file);
+        let context = settings.context(&scope, &file.1).unwrap();
+        assert_eq!(context.path(), Some(&*root.join("usr")));
+        assert!(!settings.watched().unwrap().contains(&*FilePath::from(&*root)));
     }
 
     #[test]

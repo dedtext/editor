@@ -826,6 +826,7 @@ impl Kind {
 
     /// Resolves the program of `command` from the folders of programs.
     ///
+    /// The programs of an installed context come after the `PATH`, except for Python.
     /// A program in neither runs by `uvx` where `uvx` fetches it, and else is left for the OS to report as missing.
     pub fn resolve(
         self,
@@ -834,7 +835,13 @@ impl Kind {
         path: Option<&OsStr>,
     ) -> Vec<String> {
         let (&program, args) = command.split_first().unwrap_or((&"", &[]));
-        let found = crate::system::program(program, &self.bins(place), path);
+        let context = self.filetype().context.zip(place.1);
+        let installed = context.is_some_and(|(kind, context)| (kind.installed)(context));
+        let find = |place, path| crate::system::program(program, &self.bins(place), path);
+        let found = match installed && program != crate::system::PYTHON {
+            true => find((place.0, None), path).or_else(|| find(place, None)),
+            false => find(place, path),
+        };
         let uvx = (python::UVX.contains(&program) && found.is_none()).then(|| "uvx".to_string());
         let program =
             found.map_or(program.to_string(), |file| crate::workspace::paths::native(&file));

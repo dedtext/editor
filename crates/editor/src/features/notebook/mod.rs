@@ -33,6 +33,7 @@ use crate::workspace::FilePath;
 use crate::workspace::paths;
 use session::{Activity, CellId, Execution, Session, Snap};
 
+pub(crate) use kernel::OLDEST as OLDEST_PYTHON;
 pub(crate) use session::{Mark, Mode};
 
 pub(crate) mod cells;
@@ -413,6 +414,7 @@ impl NotebookSessions {
                 let name = cell.map(|cell| cell_name(doc.text(), cell)).unwrap_or_default();
                 ("Running ".to_string(), name, after)
             }
+            Activity::Unstarted => words("Python did not start", String::new()),
             Activity::Exited => words("Python exited", String::new()),
             Activity::Last(at) => words(
                 &format!("Last run {}", saved::when(*at, std::time::SystemTime::now())),
@@ -421,7 +423,7 @@ impl NotebookSessions {
         };
         let state = match activity {
             Activity::Starting | Activity::Running(..) => ui::status::SessionState::Busy,
-            Activity::Exited => ui::status::SessionState::Failed,
+            Activity::Unstarted | Activity::Exited => ui::status::SessionState::Failed,
             Activity::Last(_) => ui::status::SessionState::Ended,
             _ => ui::status::SessionState::Ready,
         };
@@ -811,7 +813,7 @@ impl NotebookSessions {
         execution: &Execution,
     ) -> Option<(Option<usize>, String)> {
         let (at, message) = execution.failure.clone()?;
-        let now = (at + line(text, cell.body.start)).checked_sub(execution.line);
+        let now = at.and_then(|at| (at + line(text, cell.body.start)).checked_sub(execution.line));
         let end = line(text, cell.body.end.max(cell.body.start + 1) - 1);
         let ran = execution.ran == self.ran(text, cell);
         Some((now.filter(|&n| ran && n <= end), message))

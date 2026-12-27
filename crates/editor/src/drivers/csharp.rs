@@ -58,8 +58,9 @@ pub(crate) static SOLUTION: Context = Context {
         env: Vec::new(),
     }),
     bin: None,
+    installed: |_| false,
     uses: |_: &Uses| None,
-    other: Some(Other { label: "Other file…", candidate }),
+    other: Some(Other { label: "Choose solution…", candidate }),
 };
 
 /// How deep below a project's folder a solution is looked for.
@@ -88,7 +89,13 @@ fn candidate(folder: &Path, path: &Path) -> Option<Candidate> {
     let solution = path.extension().is_some_and(|e| e == "sln" || e == "slnx");
     let text = std::fs::read_to_string(path).ok().filter(|_| solution)?;
     let name = name_in(folder, path);
-    Some(Candidate { path: path.to_path_buf(), item: name.clone(), name, detail: projects(&text) })
+    Some(Candidate {
+        path: path.to_path_buf(),
+        item: name.clone(),
+        name,
+        detail: projects(&text),
+        installed: false,
+    })
 }
 
 /// Counts the projects of a solution's text, such as `2 projects`, by its `Project(` lines or `<Project` elements.

@@ -106,13 +106,14 @@ pub(crate) static ROOT_MODULE: Context = Context {
             .map(|caller| {
                 let name = name_in(folder, &caller.root);
                 let detail = caller.calls.first().cloned().unwrap_or_default();
-                Candidate { path: caller.root, item: name.clone(), name, detail }
+                Candidate { path: caller.root, item: name.clone(), name, detail, installed: false }
             })
             .collect();
         Found { implied: (!candidates.is_empty()).then_some(0), candidates, by: None }
     },
     launch: None,
     bin: None,
+    installed: |_| false,
     uses: |uses| Some(format!("Plans `{}` from `{}`", uses.module, uses.context)),
     other: None,
 };

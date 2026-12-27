@@ -25,11 +25,20 @@ use super::slices::Part;
 /// It is too long for an argument on Windows, which caps a command line at 32767 chars.
 const SCRIPT: &str = concat!(include_str!("magics.py"), include_str!("kernel.py"));
 
+/// The oldest Python that runs [`SCRIPT`].
+///
+/// The script needs `sys.addaudithook`. [`BOOT`] has the same version.
+pub(crate) const OLDEST: &str = "3.8";
+
 /// The code that `python -u -c` runs to run the file of [`SCRIPT`] that its argument names.
+///
+/// A Python older than [`OLDEST`] sends its version and exits, so this code has to compile in Python 2 too.
 ///
 /// The script compiles as `<string>`, the name of the code of `-c`, so that a traceback leaves the kernel's frames out.
 /// The folder of the notebook stays first in `sys.path`, as `-c` puts it there.
 const BOOT: &str = "import sys; p = sys.argv.pop(1); \
+                    sys.version_info < (3, 8) and sys.exit(sys.stdout.write(\
+                    '{\"msg_type\": \"too_old\", \"python\": \"%d.%d.%d\"}\\n' % sys.version_info[:3])); \
                     exec(compile(open(p, encoding='utf-8').read(), '<string>', 'exec'))";
 
 /// The names that a cell binds and reads.
@@ -84,6 +93,10 @@ pub(crate) enum Status {
 pub(crate) enum Message {
     /// The kernel started on the version of Python that it names, such as `3.12.1`.
     Hello(String),
+    /// What a kernel that failed by itself wrote on stderr, without the last line.
+    ///
+    /// The end of the process gives the last line.
+    Crash(String),
     /// Text that the cell printed on stdout or stderr.
     Stream(u64, String),
     /// A value that the cell showed as `pprint` text, and whether the cell's last expression gave it.
@@ -259,10 +272,34 @@ impl Process {
             let args = [OsStr::new("-u"), OsStr::new("-c"), OsStr::new(BOOT), script.as_os_str()];
             let mut command = work::command(&program, args, &dir);
             command.envs(env.iter().map(|(key, value)| (key, value)));
-            let mut python = (job.spawn(command, Stdin::Stream(stream)))
-                .map_err(|why| format!("Could not start Python: {why}"))?;
-            work::lines(python.stdout()?, |line| parse(&line).is_none_or(|m| job.send(m)))?;
-            python.wait()
+            let errors = Arc::new(Mutex::new(Vec::new()));
+            let lines = Arc::clone(&errors);
+            let each = Box::new(move |line| work::lock(&lines).push(line));
+            let mut python = (job.spawn_logged(command, Stdin::Stream(stream), Some(each)))
+                .map_err(|why| match why.ends_with("is not installed") {
+                    true => missing(),
+                    false => format!("Could not start Python: {why}"),
+                })?;
+            let mut old = None;
+            work::lines(python.stdout()?, |line| {
+                old = old.take().or_else(|| too_old(&line));
+                parse(&line).is_none_or(|m| job.send(m))
+            })?;
+            let end = python.wait();
+            if let Some(version) = old {
+                return Err(format!(
+                    "Notebooks need Python {OLDEST} or later, but `{program}` is Python {version}"
+                ));
+            }
+            let mut errors = std::mem::take(&mut *work::lock(&errors));
+            if end.is_err() && errors.iter().any(|line| is_stub(line)) {
+                return Err(missing());
+            }
+            errors.truncate(errors.iter().rposition(|line| !line.trim().is_empty()).unwrap_or(0));
+            if end.is_err() && !errors.is_empty() {
+                job.send(Message::Crash(errors.join("\n")));
+            }
+            end
         });
         Process { work, requests }
     }
@@ -351,6 +388,22 @@ impl Process {
     pub(crate) fn kill(&mut self) {
         self.work.cancel();
     }
+}
+
+/// Builds the message for a notebook that has no Python to run on.
+fn missing() -> String {
+    format!("Python was not found on the editor's `PATH`. Notebooks need Python {OLDEST} or later.")
+}
+
+/// Whether `line` of stderr is from a program that macOS or Windows puts in the place of a Python not yet installed.
+fn is_stub(line: &str) -> bool {
+    line.starts_with("xcode-select:") || line.starts_with("Python was not found")
+}
+
+/// Reads the version of a Python that [`BOOT`] found to be too old.
+fn too_old(line: &str) -> Option<String> {
+    let value: Value = serde_json::from_str(Some(line).filter(|l| l.contains("too_old"))?).ok()?;
+    (value["msg_type"] == "too_old").then(|| value["python"].as_str().map(str::to_string))?
 }
 
 fn parse(line: &str) -> Option<Message> {
