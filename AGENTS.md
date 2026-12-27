@@ -60,8 +60,11 @@ Commit message must be one line (max 80 chars).
 
   - `type(scope): ` and a sentence saying what the change does
   - no body and no attribution trailer such as `Co-Authored-By`.
-  - The type is one of `feat`, `fix`, `perf`, `refactor`, `docs`, `test` or `chore`.
-  - The scope is the crate that it changes, `editor`, `ui`, `lex` or `dissect`.
+  - Type must be one of `feat`, `fix`, `perf`, `refactor`, `docs`, `test` or `chore`.
+  - Scope may be any of:
+    - the crate that it changes (`editor`, `ui`, `lex` or `dissect`)
+    - the OS the changes are for (`macos`, `windows`, `linux`, `bsd`, etc)
+    - the major feature it supports within editor (`notebook`, `palette`, `terminal`, `git`, `lsp`, `browser`, etc) 
   - `make lint` checks the messages of a branch. `git config core.hooksPath scripts/hooks` checks each one as it is made.
 
 ### Licenses
