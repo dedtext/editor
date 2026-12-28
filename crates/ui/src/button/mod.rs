@@ -7,10 +7,10 @@ use egui::{
     StrokeKind, Ui, UiBuilder, Vec2, pos2,
 };
 
-/// The one button on a screen for the action that the screen is for.
+/// The one button on a screen for the action that the screen is for, in the hue of a [`crate::tint`] or else the accent.
 pub fn primary(ui: &mut Ui, text: &str) -> Response {
-    let accent = theme(ui).accent;
-    tinted(ui, None, text, accent, 0.0)
+    let mark = theme(ui).mark;
+    tinted(ui, None, text, mark, 0.0)
 }
 
 /// A [`primary`] in `danger`, for an irreversible action in a [`crate::modal::confirm`] or one that stops a run.
@@ -27,7 +27,7 @@ pub fn run_or_stop(ui: &mut Ui, glyph: &str, run: &str, running: bool) -> Respon
     let t = theme(ui);
     let face = |ui: &mut Ui, stop: bool, width: f32| match stop {
         true => tinted(ui, Some(icon::STOP), "Stop", t.danger, width),
-        false => tinted(ui, Some(glyph), run, t.accent, width),
+        false => tinted(ui, Some(glyph), run, t.mark, width),
     };
     let mut hidden = ui.new_child(UiBuilder::new().invisible());
     hidden.set_clip_rect(Rect::NOTHING);

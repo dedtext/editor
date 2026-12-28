@@ -108,9 +108,10 @@ pub enum Share {
 
 impl Share {
     /// Measures the part of the hue that a tinted color mixes in.
-    fn part(self) -> f32 {
+    fn part(self, dark: bool) -> f32 {
         match self {
-            Share::Full => 0.14,
+            Share::Full if dark => 0.14,
+            Share::Full => 0.175,
             Share::Half => 0.07,
         }
     }
@@ -521,7 +522,7 @@ impl Theme {
         theme.tints = Hue::TINTS.map(|hue| {
             let hue = theme.hues.of(hue);
             [Share::Full, Share::Half].map(|share| {
-                let mix = |base| mix_oklab(base, hue, share.part());
+                let mix = |base| mix_oklab(base, hue, share.part(theme.dark));
                 Tinted { bg: mix(theme.bg), sunken: mix(theme.sunken), mark: hue }
             })
         });
@@ -699,6 +700,14 @@ impl Theme {
     /// A panel on the page, such as a block of code in a document.
     pub(crate) fn panel(&self) -> Color32 {
         self.bg.lerp_to_gamma(self.text, 0.05)
+    }
+
+    /// The hairline at the right of the sidebar's tinted head.
+    pub fn head_rule(&self, hue: Hue) -> Color32 {
+        match self.dark {
+            true => self.line,
+            false => mix_oklab(self.line, self.hues.of(hue), 0.25),
+        }
     }
 
     /// Washes `face` over whatever lies under it, for a button that carries a color without a fill.

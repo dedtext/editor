@@ -77,6 +77,7 @@ impl FileTree {
         *ui.visuals_mut() = visuals;
         let (x, y) = (ui.clip_rect().x_range(), ui.max_rect().top()..=ui.cursor().top() - 1.0);
         let head = egui::Rect::from_x_y_ranges(x, y);
+        self.tinted_head = ctx.tint.map(|hue| (head, hue));
         if let Some(hue) = ctx.tint {
             let fill = ui::theme(ui).tinted(hue, ui::Share::Full).bg;
             ui.painter().set(ground, egui::Shape::rect_filled(head, 0.0, fill));

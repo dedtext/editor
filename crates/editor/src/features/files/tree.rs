@@ -148,6 +148,8 @@ pub(crate) struct FileTree {
     pub(crate) filter: String,
     /// The id of the filter's text widget.
     pub(crate) filter_id: Option<egui::Id>,
+    /// The head of the sidebar while a hue tints it.
+    pub(crate) tinted_head: Option<(egui::Rect, ui::Hue)>,
     /// The tree of every path in each folder of the workspace without regard to the filter.
     pub(crate) roots: Option<Vec<Folder>>,
     /// The rows of `roots` and the folds and notes that they show.

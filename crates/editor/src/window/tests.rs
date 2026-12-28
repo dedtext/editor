@@ -2910,6 +2910,30 @@ fn the_color_picker_previews_the_highlighted_color_and_escape_puts_back_the_last
     assert_eq!((tinted(&screen, &shot, ui::Hue::Purple), saved_tint(&app)), ([0; 3], None));
 }
 
+#[cfg(unix)]
+#[test]
+fn the_primary_key_of_the_band_takes_the_workspace_color_but_not_once_it_drops_to_a_row() {
+    let tests = "def test_adds():\n    assert 1 + 1 == 2\n";
+    let cells = "# %%\ncount = 41\n";
+    let files = [("t.py", tests), ("n.py", cells), (".venv/bin/python3", "#!/bin/sh\n")];
+    let (screen, mut app) = window("tint-primary", &files);
+    let program = app.root().join(".venv/bin/python3");
+    std::fs::set_permissions(&program, std::os::unix::fs::PermissionsExt::from_mode(0o755))
+        .unwrap();
+    let pick = crate::system::state::TintChoice::Hue(ui::Hue::Teal);
+    app.extensions.recents.choose(&app.window, pick);
+    let t = ui::Theme::from_visuals(&screen.ctx.global_style().visuals);
+    let teal = t.tinted(ui::Hue::Teal, ui::Share::Half).mark;
+    opened(&screen, &mut app, "t.py");
+    draw_until(&screen, &mut app, |shot| shot.has("Run Tests"));
+    let shot = screen.draw(Vec::new(), |ui| app.draw(ui));
+    assert_eq!(shot.find("Run Tests").color, teal, "{shot:?}");
+    opened(&screen, &mut app, "n.py");
+    draw_until(&screen, &mut app, |shot| shot.has("Run All"));
+    let shot = screen.draw(Vec::new(), |ui| app.draw(ui));
+    assert!(ui::testing::is_accent(shot.find("Run All").color), "{shot:?}");
+}
+
 #[test]
 fn none_keeps_a_workspace_plain() {
     let (screen, mut app) = window("tint-none", &[("a.txt", "a\n")]);
