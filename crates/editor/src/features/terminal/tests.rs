@@ -536,6 +536,38 @@ mod shell {
     }
 
     #[test]
+    fn closing_terminals_in_a_row_gives_each_one_shown_next_the_keys() {
+        let (screen, mut app) = window("terminal-close-keys", &[("a.txt", "a\n")]);
+        crate::testing::opened(&screen, &mut app, "a.txt");
+        for _ in 0..3 {
+            app.run_command(&screen.ctx, Command::NewTerminal, On::Shown);
+            let path = terminal_path(&app);
+            until(&screen, &mut app, |app| app.extensions.terminals.text(&path).contains('$'));
+        }
+        let has_keys = |app: &mut Root| {
+            let shown = crate::features::terminal::page::grid_id(&app.window, &terminal_path(app));
+            screen.ctx.memory(|m| m.has_focus(shown))
+        };
+        // The tree keeps its selection while a terminal has the keys.
+        app.extensions.explorer.select_alone(&app.at("a.txt"));
+        until(&screen, &mut app, has_keys);
+        let close = || vec![ui::testing::key(Key::W, Modifiers::COMMAND)];
+        crate::testing::frames(&screen, &mut app, vec![close()]);
+        until(&screen, &mut app, has_keys);
+        // The next one closes from a prompt, which takes the keys from the terminal.
+        let path = terminal_path(&app);
+        start_cat(&screen, &mut app, &path, "cat");
+        crate::testing::frames(&screen, &mut app, vec![close()]);
+        crate::testing::draw_until(&screen, &mut app, |shot| shot.has("Terminate"));
+        crate::testing::click_on(&screen, &mut app, "Terminate");
+        until(&screen, &mut app, |app| !app.window.tabs.contains(&path));
+        until(&screen, &mut app, has_keys);
+        run(&screen, &mut app, "echo typed-$((6*7))");
+        let path = terminal_path(&app);
+        until(&screen, &mut app, |app| app.extensions.terminals.text(&path).contains("typed-42"));
+    }
+
+    #[test]
     fn control_tab_in_a_terminal_shows_the_next_tab_as_in_terminal() {
         let (screen, mut app) = window("terminal-next-tab", &[("a.txt", "a\n")]);
         crate::testing::opened(&screen, &mut app, "a.txt");

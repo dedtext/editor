@@ -77,6 +77,53 @@ fn clicking_the_tab_of_a_text_gives_the_text_the_keys() {
 }
 
 #[test]
+fn a_tab_shown_in_place_of_a_closed_one_takes_the_keys_from_the_page() {
+    let files = [("a.txt", "a\n"), ("b.txt", "b\n"), ("c.txt", "c\n")];
+    let (screen, mut app) = opened_in("close-keys", &files, "a.txt");
+    opened(&screen, &mut app, "b.txt");
+    opened(&screen, &mut app, "c.txt");
+    let (a, b) = (app.view("a.txt"), app.view("b.txt"));
+    app.focus_pane(0);
+    let c = app.view("c.txt");
+    until(&screen, &mut app, |_| code_text_has_keys(&screen, c));
+    frames(&screen, &mut app, vec![vec![key(Key::W, Modifiers::COMMAND)]]);
+    until(&screen, &mut app, |_| code_text_has_keys(&screen, b));
+    let shot = screen.draw(Vec::new(), |ui| app.draw(ui));
+    let pos = tab_at(&shot, "b.txt", (0.0, f32::MAX));
+    let middle = |pressed| egui::Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Middle,
+        pressed,
+        modifiers: Modifiers::NONE,
+    };
+    let click = vec![vec![egui::Event::PointerMoved(pos)], vec![middle(true)], vec![middle(false)]];
+    frames(&screen, &mut app, click);
+    assert!(!app.tabs.contains(&app.at("b.txt")));
+    until(&screen, &mut app, |_| code_text_has_keys(&screen, a));
+}
+
+#[test]
+fn closing_a_tab_leaves_the_keys_with_the_tree_or_the_filter() {
+    let files = [("a.txt", "a\n"), ("b.txt", "b\n"), ("c.txt", "c\n")];
+    let (screen, mut app) = opened_in("close-tree-keys", &files, "a.txt");
+    opened(&screen, &mut app, "b.txt");
+    opened(&screen, &mut app, "c.txt");
+    let close = || vec![vec![key(Key::W, Modifiers::COMMAND)], vec![], vec![], vec![]];
+    let (explorer, mut tree) = app.files();
+    explorer.focus_tree(&mut tree);
+    frames(&screen, &mut app, vec![vec![]]);
+    frames(&screen, &mut app, close());
+    assert!(!app.tabs.contains(&app.at("c.txt")));
+    assert_eq!(app.focused(&screen.ctx), Focused::Tree);
+    let filter = app.extensions.tree.filter_id.unwrap();
+    screen.ctx.memory_mut(|m| m.request_focus(filter));
+    frames(&screen, &mut app, vec![vec![]]);
+    frames(&screen, &mut app, close());
+    assert!(!app.tabs.contains(&app.at("b.txt")));
+    assert!(screen.ctx.memory(|m| m.has_focus(filter)));
+}
+
+#[test]
 fn a_file_picked_in_go_to_file_takes_the_keys() {
     let files = [("a.txt", "a\n"), ("b.txt", "b\n")];
     let (screen, mut app) = opened_in("palette-keys", &files, "a.txt");

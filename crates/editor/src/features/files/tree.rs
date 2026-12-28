@@ -141,6 +141,8 @@ pub(crate) struct FileTree {
     /// Whether one of the files of `file_watcher` changed since the last walk started.
     pub(crate) reread_due: bool,
     pub(crate) filter: String,
+    /// The id of the filter's text widget.
+    pub(crate) filter_id: Option<egui::Id>,
     /// The tree of every path in each folder of the workspace without regard to the filter.
     pub(crate) roots: Option<Vec<Folder>>,
     /// The rows of `roots` and the folds and notes that they show.

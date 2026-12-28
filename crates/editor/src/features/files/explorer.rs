@@ -580,6 +580,7 @@ impl Explorer {
     /// below the headers is selected.
     pub(crate) fn focus_tree(&mut self, ctx: &mut ExplorerCtx) {
         unfocus_widgets(&ctx.window.ctx);
+        ctx.window.focus.forget();
         let active = ctx.window.tabs.active_path().cloned();
         match active.filter(|p| paths::on_disk(p) && innermost(&ctx.window.folders, p).is_some()) {
             Some(path) => {

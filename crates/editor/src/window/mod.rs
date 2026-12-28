@@ -1110,11 +1110,18 @@ impl Window {
     }
 
     /// Closes the tab of `view` and lets Reopen Closed Tab open its file again.
+    ///
+    /// The tab that the focused pane then shows in its place takes the keys, unless the sidebar has them.
     pub(crate) fn close_tab(&mut self, view: ViewId) {
         let path =
             self.tabs.tab_by_id(view).filter(|tab| !tab.preview_tab).map(|tab| tab.path.clone());
+        let shown = self.tabs.active();
         self.tabs.close(view);
         self.tabs.forget();
+        let next = self.tabs.active();
+        if next != shown {
+            self.focus.move_from_closed(next);
+        }
         let Some(path) =
             path.filter(|path| !self.tabs.contains(path) && Path::new(path.as_str()).is_file())
         else {
@@ -1585,6 +1592,16 @@ impl Root {
         Focused::find(ctx, palette.open, !explorer.selection.is_empty())
     }
 
+    /// Records whether the tree or the sidebar's filter has the keys.
+    fn track_sidebar_focus(&mut self, ctx: &egui::Context) {
+        let focused = self.focused(ctx);
+        let Extensions { explorer, tree, .. } = &self.extensions;
+        let widget = ctx.memory(|m| m.focused());
+        let filter_focused = widget.is_some() && widget == tree.filter_id;
+        let tree_has_selection = !explorer.selection.is_empty();
+        self.window.focus.track_sidebar(focused, tree_has_selection, filter_focused);
+    }
+
     /// Borrows the selection from the part of the window that has the keys.
     ///
     /// The page and a widget both give the selection of the view of the tab shown.
@@ -1740,6 +1757,7 @@ impl Root {
     pub(crate) fn draw(&mut self, ui: &mut Ui) {
         let ctx = ui.ctx().clone();
         self.window.tabs.remember_active();
+        self.track_sidebar_focus(&ctx);
         self.quit(ui);
         self.bar(&ctx);
         self.handle_clipboard_events(&ctx);

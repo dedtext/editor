@@ -108,12 +108,41 @@ impl Focused {
 pub(crate) struct PendingFocus {
     /// The view that takes keyboard focus once it is drawn.
     pending: Option<ViewId>,
+    /// Whether the sidebar has keyboard focus or had it before an overlay opened.
+    in_sidebar: bool,
 }
 
 impl PendingFocus {
     /// Moves keyboard focus to `view` once the view is drawn, or keeps the focus if `view` is `None`.
     pub(crate) fn move_to(&mut self, view: Option<ViewId>) {
         self.pending = view;
+    }
+
+    /// Moves keyboard focus from a closed tab to `view` unless the sidebar has the focus.
+    pub(crate) fn move_from_closed(&mut self, view: Option<ViewId>) {
+        if !self.in_sidebar {
+            self.move_to(view);
+        }
+    }
+
+    /// Records whether the sidebar has keyboard focus on this frame.
+    ///
+    /// A view that is yet to take the focus counts as having it.
+    pub(crate) fn track_sidebar(
+        &mut self,
+        focused: Focused,
+        tree_has_selection: bool,
+        filter_focused: bool,
+    ) {
+        self.in_sidebar = self.pending.is_none()
+            && match focused {
+                Focused::Tree => true,
+                Focused::Widget => filter_focused,
+                Focused::Page => false,
+                Focused::Modal | Focused::Menu | Focused::Palette => {
+                    self.in_sidebar && tree_has_selection
+                }
+            };
     }
 
     /// Keeps the pending focus only if it goes to the shown view `view`.

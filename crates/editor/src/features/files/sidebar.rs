@@ -63,13 +63,14 @@ impl FileTree {
         if let Some(hue) = ctx.tint {
             ui::tint(ui, hue, ui::Share::Full);
         }
-        let (_, actions) = ui::band::band_filter(ui, lights, room, filter, |ui| {
+        let (response, actions) = ui::band::band_filter(ui, lights, room, filter, |ui| {
             if let Some(menu) = &menu {
                 picked = ui::button::sidebar_menu(ui, menu).1;
             } else if ui::button::sidebar(ui, "Hide Sidebar", &shortcut).clicked() {
                 effects.push(Effect::Command(Command::ToggleSidebar));
             }
         });
+        self.filter_id = Some(response.id);
         if picked.is_some_and(|pick| ctx.git.pick_sidebar(pick, false)) {
             effects.push(Effect::Command(Command::ToggleSidebar));
         }
@@ -100,8 +101,12 @@ impl FileTree {
         let area = ui.available_rect_before_wrap();
         let press = ui.input(|i| i.pointer.any_pressed().then(|| i.pointer.interact_pos()));
         let layer = |p| ui.ctx().layer_id_at(p).is_none_or(|l| l == ui.layer_id());
-        if press.flatten().is_some_and(|p| !area.contains(p) && layer(p)) {
-            ctx.explorer.unselect();
+        if let Some(at) = press.flatten().filter(|&p| layer(p)) {
+            match area.contains(at) {
+                // The press leaves the page, so a view that is yet to take the keys lets them go.
+                true => ctx.window.focus.forget(),
+                false => ctx.explorer.unselect(),
+            }
         }
         if changes {
             effects.extend(ctx.git.tree(ui, ctx.window));
