@@ -67,9 +67,13 @@ impl<K: Hash + Eq, V: Default + PartialEq + Send + 'static> Looks<K, V> {
         }
         for looking in self.found.values_mut() {
             let (found, end) = work::poll(&mut looking.work);
-            self.looking -= usize::from(end.is_some());
-            let found = found.into_iter().last().or_else(|| end.map(|_| V::default()));
-            if let Some(found) = found.filter(|found| looking.found.as_ref() != Some(found)) {
+            let Some(found) = found.into_iter().last().or_else(|| end.map(|_| V::default())) else {
+                continue;
+            };
+            // A look sends one result, which may arrive before its end, so the result ends the look.
+            looking.work = None;
+            self.looking -= 1;
+            if looking.found.as_ref() != Some(&found) {
                 looking.found = Some(found);
                 self.revision.bump();
             }
@@ -89,5 +93,38 @@ impl<K: Hash + Eq, V: Default + PartialEq + Send + 'static> Looks<K, V> {
     #[cfg(test)]
     pub(crate) fn busy(&self) -> bool {
         self.looking > 0
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::{Mutex, mpsc};
+    use std::time::Instant;
+
+    #[test]
+    fn a_look_polled_between_its_result_and_its_end_keeps_the_result() {
+        let (ctx, (end, wait)) = (egui::Context::default(), mpsc::channel::<()>());
+        let wait = Mutex::new(wait);
+        // The job wakes the frame after it sends and before it ends, so blocking that wake holds back the end.
+        ctx.set_request_repaint_callback(move |info| {
+            if info.delay.is_zero() {
+                _ = wait.lock().unwrap().recv();
+            }
+        });
+        let mut looks = Looks::default();
+        looks.start(&ctx, "a", (false, Duration::from_secs(10)), || 7);
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let mut poll_until = |done: fn(&Looks<&str, i32>) -> bool| {
+            while !done(&looks) {
+                assert!(Instant::now() < deadline, "the look never ended");
+                std::thread::sleep(Duration::from_millis(1));
+                looks.poll();
+            }
+            looks.get(&"a").copied()
+        };
+        assert_eq!(poll_until(|looks| looks.get(&"a").is_some()), Some(7));
+        drop(end);
+        assert_eq!(poll_until(|looks| !looks.busy()), Some(7));
     }
 }
