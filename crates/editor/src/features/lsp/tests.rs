@@ -915,7 +915,8 @@ fn automatic_asks_the_server_and_falls_back_to_the_kinds_command_where_the_serve
     let log = crate::workspace::paths::native(&root.join("log"));
     let screen = Screen::new(egui::vec2(800.0, 200.0));
     let mut app = app(&screen.ctx, root.clone());
-    app.shared.limits.save = Duration::from_secs(10);
+    // A loaded machine can take over 10 s to start rustfmt.
+    app.shared.limits.save = Duration::from_secs(30);
     let formats = r#"{"documentFormattingProvider": true}"#;
     let command = ["python3", "-c", FAKE, &log, "refuse", formats];
     serve(&screen, &mut app, Kind::Rust, &command);
@@ -968,7 +969,10 @@ fn change_formatter_lists_the_formatters_of_the_kind_and_a_pick_applies_to_the_f
 /// Paints `app` until the open file of `path` is clean.
 fn clean(screen: &Screen, app: &mut Root, path: &str) {
     let path = &app.at(path);
-    until(screen, app, |app| !app.tabs.doc(path).unwrap().dirty());
+    within(Duration::from_secs(60), || {
+        screen.draw(Vec::new(), |ui| app.draw(ui));
+        !app.tabs.doc(path).unwrap().dirty()
+    });
 }
 
 #[test]
