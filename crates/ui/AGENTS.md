@@ -47,7 +47,7 @@ Tables
 - `hex::view` reads the bytes selected as values of each type in the margin at its right, where the margin is wide enough.
 - `table::sample` sets a value's first rows in a sunken band across its part, as a card's value sets them too, with an
   action such as `Open as Tab` after the count of the rows left out.
-  The items of a list run on across the band in columns.
+  The items of a list run on across the band in even columns, after the offset of each line in brackets.
 
 Buttons
 

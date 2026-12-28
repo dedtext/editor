@@ -456,6 +456,58 @@ fn the_items_of_a_list_share_a_line_where_they_fit() {
     assert!(shot.has("1 more item") && !shot.has("STR"));
 }
 
+/// Samples a list of `items` under their offsets.
+fn list(items: &[&str], total: usize) -> super::Sample {
+    let rows = items.iter().enumerate().map(|(k, item)| (k.to_string(), vec![item.to_string()]));
+    super::Sample { rows: rows.collect(), total, items: true, ..Default::default() }
+}
+
+#[test]
+fn a_wrapped_list_splits_its_items_evenly_and_labels_each_line_by_its_first_offset() {
+    let figures = ["1", "22", "333", "4444", "55555", "6", "77", "888", "9999"];
+    let sample = list(&figures, figures.len());
+    let mut muted = None;
+    let shot = crate::fixtures::draw_sized(egui::vec2(220.0, 300.0), |ui| {
+        muted = Some(crate::theme(ui).muted);
+        super::sample(ui, egui::Id::unique("band"), &sample, false, None);
+    });
+    assert_eq!(Some(shot.find("[0]").color), muted);
+    let middles: Vec<f32> = figures.iter().map(|f| shot.find(f).rect.center().y).collect();
+    let mut lines: Vec<Vec<usize>> = Vec::new();
+    for (k, middle) in middles.iter().enumerate() {
+        match lines.last_mut() {
+            Some(line) if (middles[line[0]] - middle).abs() < 1.0 => line.push(k),
+            _ => lines.push(vec![k]),
+        }
+    }
+    assert!(lines.len() > 1, "{shot:?}");
+    let counts: Vec<usize> = lines.iter().map(Vec::len).collect();
+    assert!(
+        counts.windows(2).all(|pair| pair[0] >= pair[1] && pair[0] - pair[1] <= 1),
+        "{counts:?}"
+    );
+    for line in &lines {
+        assert!(shot.has(&format!("[{}]", line[0])));
+        assert!(line[1..].iter().all(|k| !shot.has(&format!("[{k}]"))), "{shot:?}");
+    }
+    let right = |k: usize| shot.find(figures[k]).rect.right();
+    for column in 0..counts[1] {
+        assert!((right(column) - right(column + counts[0])).abs() < 0.5, "column {column}");
+    }
+}
+
+#[test]
+fn lists_of_up_to_a_hundred_items_start_their_values_at_one_inset() {
+    let short = list(&["'a'", "'b'"], 2);
+    let long: Vec<String> = (0..20).map(|k| format!("'z{k}'")).collect();
+    let long = list(&long.iter().map(String::as_str).collect::<Vec<_>>(), 300);
+    let shot = crate::fixtures::draw_pane(|ui| {
+        super::sample(ui, egui::Id::unique("short"), &short, false, None);
+        super::sample(ui, egui::Id::unique("long"), &long, false, None);
+    });
+    assert!((shot.find("'a'").rect.left() - shot.find("'z0'").rect.left()).abs() < 0.5);
+}
+
 /// Rows of one figure each under names that grow wider.
 struct SlicedRows;
 

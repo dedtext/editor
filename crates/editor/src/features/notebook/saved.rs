@@ -58,6 +58,9 @@ pub(crate) fn metadata(last_run: Option<SystemTime>, variables: &[Variable]) -> 
         if v.definition {
             name["definition"] = json!(true);
         }
+        if !v.item.is_empty() {
+            name["item"] = json!(v.item);
+        }
         name
     });
     json!({"last_run": last_run.map(seconds), "names": names.collect::<Vec<_>>()})
@@ -229,6 +232,7 @@ fn from_notebook(mut notebook: Value) -> SavedRuns {
                 Variable {
                     name: text("name"),
                     kind: text("type"),
+                    item: text("item"),
                     value: text("value"),
                     definition: variable["definition"].as_bool().unwrap_or(false),
                     ..Variable::default()

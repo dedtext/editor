@@ -64,6 +64,8 @@ pub(crate) struct Analysis {
 pub(crate) struct Variable {
     pub(crate) name: String,
     pub(crate) kind: String,
+    /// The name of the one type of the items of a list, a set or a deque, if it is short.
+    pub(crate) item: String,
     pub(crate) value: String,
     /// The size that its type does not say, such as `1,204 × 6` or `4 items`, or a module's version.
     pub(crate) size: String,
@@ -513,12 +515,23 @@ fn sample(found: &Value) -> Sample {
     }
 }
 
+impl Variable {
+    /// Writes the type with the type of its items, such as `list[int]`.
+    pub(crate) fn annotation(&self) -> std::borrow::Cow<'_, str> {
+        match self.item.is_empty() {
+            true => self.kind.as_str().into(),
+            false => format!("{}[{}]", self.kind, self.item).into(),
+        }
+    }
+}
+
 /// Reads a variable of an `inspect_reply` and its members.
 fn variable(found: &Value) -> Variable {
     let sample = found.get("sample").filter(|s| s.is_object()).map(|s| Arc::new(sample(s)));
     Variable {
         name: text(found, "name"),
         kind: text(found, "type"),
+        item: text(found, "item"),
         value: text(found, "value"),
         size: text(found, "size"),
         children: found["children"].as_array().into_iter().flatten().map(variable).collect(),

@@ -215,7 +215,7 @@ impl NotebookSessions {
         let mut card = match documented {
             Some(documented) => HoverDoc::clone(documented),
             None => HoverDoc {
-                header: format!("{name}: {}", variable.kind),
+                header: format!("{name}: {}", variable.annotation()),
                 lang: doc.kind().and_then(crate::filetype::Kind::lang),
                 ..HoverDoc::default()
             },
@@ -284,12 +284,13 @@ impl Tree<'_> {
             }
             false => (variable.size.clone(), Vec::new()),
         };
+        let kind = variable.annotation();
         let row = ui::tree::Branch {
             depth,
             open,
             glyph: glyph(variable),
             name: &variable.name,
-            kind: &variable.kind,
+            kind: &kind,
             value: &value,
             tokens: &tokens,
             faded,

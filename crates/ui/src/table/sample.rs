@@ -135,7 +135,7 @@ pub(crate) fn rows(
         ui.multiply_opacity(theme(ui).stale);
     }
     let (gutter, width) =
-        if sample.items { (0.0, items(ui, sample)) } else { table(ui, id, sample, fill) };
+        if sample.items { items(ui, sample) } else { table(ui, id, sample, fill) };
     let more = sample.more();
     if more.is_none() && action.is_none() {
         return false;
@@ -165,41 +165,55 @@ fn line(t: &theme::Theme) -> f32 {
 /// The floor in rows' heights that a column of names is narrowed to.
 const NARROWEST: f32 = 4.0;
 
-/// Draws the items of `sample` after their labels in columns of one width.
+/// The label that a gutter of items is at least as wide as, so that most lists share one width of gutter.
+const NARROWEST_OFFSET: &str = "[00]";
+
+/// Draws the items of `sample` in columns of one width.
 ///
-/// Returns how wide the columns are.
-fn items(ui: &mut Ui, sample: &Sample) -> f32 {
+/// A gutter shows the label of each line's first item in brackets. A figure is set to the right of its column and any other item to the left. Lines that wrap share the items as
+/// evenly as they can.
+///
+/// Returns how far the items start in and how wide the gutter and the columns are.
+fn items(ui: &mut Ui, sample: &Sample) -> (f32, f32) {
     let t = theme(ui);
     let (code, small) = (FontId::monospace(HINT), FontId::monospace(SMALL));
-    let (gap, label_gap) = ((t.gap * 1.5).round(), (t.gap * 0.75).round());
+    let (gap, label_gap) = ((t.gap * 2.0).round(), t.gap);
     let room = ui.available_width();
     let painter = ui.painter().clone();
-    let labels: Vec<_> = (sample.rows.iter())
-        .map(|(label, _)| painter.layout_no_wrap(label.clone(), small.clone(), t.subtle))
-        .collect();
-    let gutter = labels.iter().map(|label| label.size().x).fold(0.0, f32::max).ceil() + label_gap;
+    let offset = |label: &str| painter.layout_no_wrap(format!("[{label}]"), small.clone(), t.muted);
+    let narrowest = painter.layout_no_wrap(NARROWEST_OFFSET.into(), small.clone(), t.muted);
+    let widest_offset = (sample.rows.iter())
+        .map(|(label, _)| offset(label).size().x)
+        .fold(narrowest.size().x, f32::max);
+    let gutter = widest_offset.ceil() + label_gap;
     let texts: Vec<_> = (sample.rows.iter())
         .map(|(_, cells)| {
             let text = cells.first().map_or("", String::as_str);
             let color = sample.color(&t, text);
             let mut job = LayoutJob::simple_singleline(super::flat(text), code.clone(), color);
             job.wrap = TextWrapping::truncate_at_width((room - gutter).max(0.0));
-            painter.layout_job(job)
+            (figure(text), painter.layout_job(job))
         })
         .collect();
-    let widest = gutter + texts.iter().map(|text| text.size().x).fold(0.0, f32::max).ceil();
-    let across = (((room + gap) / (widest + gap)) as usize).clamp(1, texts.len().max(1));
-    let width = widest * across as f32 + gap * (across - 1) as f32;
+    let column = texts.iter().map(|(_, text)| text.size().x).fold(0.0, f32::max).ceil();
+    let count = texts.len().max(1);
+    let fit = (((room - gutter + gap) / (column + gap)) as usize).clamp(1, count);
+    let across = count.div_ceil(count.div_ceil(fit));
+    let width = gutter + column * across as f32 + gap * (across - 1) as f32;
     let height = line(&t) * texts.len().div_ceil(across) as f32;
     let (rect, _) = ui.allocate_exact_size(Vec2::new(width, height), Sense::hover());
-    for (k, (label, text)) in labels.into_iter().zip(texts).enumerate() {
-        let left = rect.left() + (widest + gap) * (k % across) as f32;
+    for (k, ((label, _), (figure, text))) in sample.rows.iter().zip(texts).enumerate() {
         let middle = rect.top() + line(&t) * ((k / across) as f32 + 0.5);
-        let at = left_center(left + gutter - label_gap - label.size().x, middle, &label);
-        painter.galley(at, label, t.subtle);
-        painter.galley(left_center(left + gutter, middle, &text), text, t.text);
+        if k % across == 0 {
+            let label = offset(label);
+            let at = left_center(rect.left() + gutter - label_gap - label.size().x, middle, &label);
+            painter.galley(at, label, t.muted);
+        }
+        let left = rect.left() + gutter + (column + gap) * (k % across) as f32;
+        let left = if figure { left + column - text.size().x } else { left };
+        painter.galley(left_center(left, middle, &text), text, t.text);
     }
-    width
+    (gutter, width)
 }
 
 /// Draws the headings and the rows of `sample` at the cursor.

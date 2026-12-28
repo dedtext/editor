@@ -32,7 +32,7 @@
 # figure that a cell leaves open is shown as an image when the cell ends, and then closed, as Jupyter does. A backend
 # that the environment already names is kept.
 
-import ast, base64, builtins, codecs, io, json, linecache, math, os, pickle, pprint, queue, re, reprlib, signal, stat, symtable
+import ast, base64, builtins, codecs, collections, io, itertools, json, linecache, math, os, pickle, pprint, queue, re, reprlib, signal, stat, symtable
 import sys, threading, time, tokenize, traceback, types
 
 replies = os.fdopen(os.dup(1), "w", encoding="utf-8", errors="replace", newline="\n")
@@ -775,6 +775,10 @@ SAMPLED_ITEMS = 20
 READ_RECORDS, MOST_FIELDS = 1000, 256
 # The types of the items of a list that is a table of one column.
 PLAIN = (str, bytes, int, float, complex, bool)
+# The collections whose type is written with the one type of their items, such as `list[int]`.
+HOMOGENEOUS = (list, set, frozenset, collections.deque)
+# The longest name of the type of the items that a collection's type is written with.
+ITEM_NAME = 16
 # The values that have no members to list.
 ATOMS = (str, bytes, bytearray, int, float, complex, bool, type(None), types.ModuleType, type, range)
 
@@ -1059,9 +1063,24 @@ def opens(value):
         return False
 
 
+def item_type(value):
+    """The name of the one type of the items of a list, a set or a deque.
+
+    The name is empty where the items differ in type or the collection is empty, or where it is longer than `ITEM_NAME`.
+    """
+    try:
+        if not isinstance(value, HOMOGENEOUS) or not value:
+            return ""
+        kinds = {type(item) for item in itertools.islice(value, READ_RECORDS)}
+        name = kinds.pop().__name__
+        return name if not kinds and len(name) <= ITEM_NAME else ""
+    except Exception:
+        return ""
+
+
 def described(name, value):
-    return {"name": name, "type": type(value).__name__, "value": brief(value), "size": size(value),
-            "opens": opens(value)}
+    return {"name": name, "type": type(value).__name__, "item": item_type(value), "value": brief(value),
+            "size": size(value), "opens": opens(value)}
 
 
 def member(name, path):

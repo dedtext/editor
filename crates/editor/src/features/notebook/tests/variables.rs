@@ -253,6 +253,21 @@ fn a_list_of_mixed_types_opens_to_its_items_and_a_long_list_is_a_table() {
 }
 
 #[test]
+fn a_list_of_one_short_type_of_item_names_it_in_its_type() {
+    let text = "# %%\nclass Point:\n    pass\n\n\nclass AMuchLongerNameOfAPoint:\n    pass\n\n\n\
+                ints = [1, 2]\npoints = {Point(), Point()}\nrecords = [{'a': 1}, {'b': [2]}]\n\
+                mixed = [1, 'a']\nlong = [AMuchLongerNameOfAPoint()]\nempty = []\npair = (1, 2)\nlast = 1\n";
+    let (_, mut notebook, doc) = ran_all("notebook-item-types", text);
+    pumped(&mut notebook, &doc, |n, d| {
+        n.sessions[&d.id()].variables.iter().any(|v| v.name == "last")
+    });
+    let annotations = ["ints", "points", "records", "mixed", "long", "empty", "pair"]
+        .map(|name| variable(&notebook, &doc, name).annotation().into_owned());
+    let expected = ["list[int]", "set[Point]", "list[dict]", "list", "list", "list", "tuple"];
+    assert_eq!(annotations, expected);
+}
+
+#[test]
 fn open_as_tab_in_popped_out_variables_opens_the_table_beside_the_notebook() {
     use crate::window::{Command, On};
     let (screen, mut app) = opened_notebook("notebook-table-popout", NESTED);
