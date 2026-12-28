@@ -14,7 +14,7 @@
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
-use crate::filetype::context::{Candidate, Context, Found, Launch, Other, Uses, folders_below};
+use crate::filetype::context::{Candidate, Context, Contexts, Launch, Other, Uses, folders_below};
 use crate::system::PYTHON;
 use crate::workspace::FilePath;
 
@@ -74,7 +74,7 @@ impl Homes {
     }
 }
 
-fn find(folder: &Path, _: &Path) -> Found {
+fn find(folder: &Path, _: &Path) -> Contexts {
     let homes = Homes::new();
     // A test finds the same Pythons on every machine, which is none.
     let installs = match cfg!(test) {
@@ -103,7 +103,7 @@ fn find(folder: &Path, _: &Path) -> Found {
 /// - The first environment found.
 /// - The installed Python whose version `.python-version` names.
 /// - The default of `installs`.
-fn search(folder: &Path, homes: Option<&Homes>, installs: Installs) -> Found {
+fn search(folder: &Path, homes: Option<&Homes>, installs: Installs) -> Contexts {
     let project = Project::read(folder);
     let mut envs = folders_below(folder, DEPTH, &is_env);
     let workspace = workspace(folder);
@@ -155,7 +155,7 @@ fn search(folder: &Path, homes: Option<&Homes>, installs: Installs) -> Found {
             .or_else(|| Some((default.and_then(place)?, None)));
     }
     let (implied, by) = implied.unzip();
-    Found { candidates, implied, by: by.flatten().map(str::to_string) }
+    Contexts { candidates, implied, by: by.flatten().map(str::to_string) }
 }
 
 /// The Pythons that are installed for every project.
@@ -556,12 +556,12 @@ mod tests {
             .unwrap();
     }
 
-    fn names(found: &Found) -> Vec<&str> {
-        found.candidates.iter().map(|c| c.name.as_str()).collect()
+    fn names(envs: &Contexts) -> Vec<&str> {
+        envs.candidates.iter().map(|c| c.name.as_str()).collect()
     }
 
-    fn implied(found: &Found) -> (&str, Option<&str>) {
-        (found.candidates[found.implied.unwrap()].name.as_str(), found.by.as_deref())
+    fn implied(envs: &Contexts) -> (&str, Option<&str>) {
+        (envs.candidates[envs.implied.unwrap()].name.as_str(), envs.by.as_deref())
     }
 
     #[test]
@@ -572,10 +572,10 @@ mod tests {
         {
             venv(&root.join(env), version);
         }
-        let found = search(&root, None, Installs::default());
-        assert_eq!(names(&found), [".venv", "services/api/.venv", "venv-ml"]);
-        assert_eq!(found.candidates[0].item, ".venv (3.12)");
-        assert_eq!(implied(&found), (".venv", Some("uv.lock")));
+        let envs = search(&root, None, Installs::default());
+        assert_eq!(names(&envs), [".venv", "services/api/.venv", "venv-ml"]);
+        assert_eq!(envs.candidates[0].item, ".venv (3.12)");
+        assert_eq!(implied(&envs), (".venv", Some("uv.lock")));
     }
 
     #[test]
@@ -584,8 +584,8 @@ mod tests {
         venv(&root.join(".venv"), "3.13.1");
         let member = root.join("packages/api");
         std::fs::create_dir_all(&member).unwrap();
-        let found = search(&member, None, Installs::default());
-        assert_eq!(implied(&found), ("../../.venv", Some("uv.lock")));
+        let envs = search(&member, None, Installs::default());
+        assert_eq!(implied(&envs), ("../../.venv", Some("uv.lock")));
     }
 
     #[test]
@@ -614,9 +614,9 @@ mod tests {
         venv(&root.join("poetry/shop-AbCd1234-py3.12"), "3.12.4");
         venv(&root.join("poetry/shopping-AbCd1234-py3.12"), "3.12.4");
         venv(&root.join("poetry/shop-AbCd123é-py3.12"), "3.12.4");
-        let found = search(&project, Some(&homes), Installs::default());
-        assert_eq!(names(&found), ["shop-AbCd1234-py3.12"]);
-        assert_eq!(implied(&found), ("shop-AbCd1234-py3.12", Some("pyproject.toml")));
+        let envs = search(&project, Some(&homes), Installs::default());
+        assert_eq!(names(&envs), ["shop-AbCd1234-py3.12"]);
+        assert_eq!(implied(&envs), ("shop-AbCd1234-py3.12", Some("pyproject.toml")));
 
         let bin = root.join("pyenv/versions/shop-dev").join(BIN);
         std::fs::create_dir_all(&bin).unwrap();
@@ -634,9 +634,9 @@ mod tests {
             .unwrap();
         std::fs::write(project.join("environment.yml"), "name: ml\ndependencies: []\n").unwrap();
         std::fs::remove_file(project.join(".python-version")).unwrap();
-        let found = search(&project, Some(&homes), Installs::default());
-        assert_eq!(implied(&found), ("ml", Some("environment.yml")));
-        assert_eq!(found.candidates[found.implied.unwrap()].item, "ml (3.11)");
+        let envs = search(&project, Some(&homes), Installs::default());
+        assert_eq!(implied(&envs), ("ml", Some("environment.yml")));
+        assert_eq!(envs.candidates[envs.implied.unwrap()].item, "ml (3.11)");
     }
 
     #[test]

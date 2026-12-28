@@ -9,7 +9,7 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::Path;
 
 use egui::Ui;
-use ui::Outcome as Face;
+use ui::RunState;
 use ui::code::{Band, CodeEditor, LineKey, Related};
 
 use crate::document::Doc;
@@ -99,7 +99,7 @@ impl Runner {
         let origin = ran.origin.as_ref().map(|origin| name(&origin.root));
         let stale = ran.context.as_deref().filter(|_| moved).map(name);
         let drawer = ui::Drawer {
-            status: (ran.face(), &status),
+            status: (ran.state(), &status),
             text: printed.text,
             colors: (printed.runs, printed.tokens),
             why: printed.why,
@@ -306,8 +306,8 @@ impl Extension for Runner {
             let mut key = LineKey {
                 glyph: if running { ui::icon::STOP } else { ui::icon::PLAY },
                 alternate: target_run.filter(|_| !running).map(|_| "Clear Output".to_string()),
-                outcome: latest.map_or(Face::Ready, |r| {
-                    face(r, &runnable.target, target_run.is_some_and(|o| std::ptr::eq(o, r)))
+                state: latest.map_or(RunState::Ready, |r| {
+                    key_state(r, &runnable.target, target_run.is_some_and(|o| std::ptr::eq(o, r)))
                 }),
                 faded: latest.is_some_and(|r| r.version != doc.version()),
                 ..LineKey::new(runnable.line, label)
@@ -317,10 +317,10 @@ impl Extension for Runner {
             if let (Some(marks), Some(_), false) =
                 (runnable.target.tool.marks, &runnable.target.name, running)
                 && let Some(ran) = self.covering(path, &runnable.target)
-                && let Some((outcome, note)) = marks(ran, runnable)
+                && let Some((state, note)) = marks(ran, runnable)
             {
                 let faded = ran.path == path && ran.version != doc.version();
-                (key.outcome, key.note, key.faded) = (outcome, note, faded);
+                (key.state, key.note, key.faded) = (state, note, faded);
             }
             let faded = key.faded;
             editor.keys.push(key);
@@ -330,7 +330,7 @@ impl Extension for Runner {
                 && !editor.bands.iter().any(|band| band.lines.end == lines.end)
             {
                 bands.push((editor.bands.len(), runnable.target.clone()));
-                let status = Some((ran.face(), ran.status()));
+                let status = Some((ran.state(), ran.status()));
                 editor.bands.push(Band { lines, current: false, status, faded });
             }
         }
@@ -431,12 +431,14 @@ fn latest<'r>(target_run: Option<&'r Ran>, all: Option<&'r Ran>) -> Option<&'r R
 ///
 /// A key's own run shows a spinner until the run ends. A run of the file's tests shows each test as it ends, and a
 /// failure with no test ended, such as a build that failed, on every test.
-fn face(ran: &Ran, target: &Target, is_target_run: bool) -> Face {
+fn key_state(ran: &Ran, target: &Target, is_target_run: bool) -> RunState {
     match (ran.running(), ran.outcome(target)) {
-        (true, _) if is_target_run => Face::Running,
-        (_, Some(face)) => face,
-        (true, None) => Face::Running,
-        (false, None) if is_target_run || !ran.tested() && ran.face() == Face::Failed => ran.face(),
-        (false, None) => Face::Ready,
+        (true, _) if is_target_run => RunState::Running,
+        (_, Some(state)) => state,
+        (true, None) => RunState::Running,
+        (false, None) if is_target_run || !ran.tested() && ran.state() == RunState::Failed => {
+            ran.state()
+        }
+        (false, None) => RunState::Ready,
     }
 }

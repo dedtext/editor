@@ -259,7 +259,7 @@ impl SvgImage {
         let redraw = svg.drawing.as_ref().is_none_or(|drawing| {
             let stale = drawing.text.0 != doc.version() || drawing.text.1 != doc.path();
             let changed = stale || drawing.scale != scale || drawing.colors != colors;
-            drawing.work.end().is_some() && changed
+            drawing.work.outcome().is_some() && changed
         });
         if redraw {
             let (text, folder) =

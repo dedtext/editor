@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use crate::filetype::{self, Install};
-use crate::system::work::{self, End, Stdin, Work};
+use crate::system::work::{self, Outcome, Stdin, Work};
 
 use crate::features::lsp::LanguageServers;
 use crate::window::{Shared, Window};
@@ -146,9 +146,9 @@ impl LanguageServers {
         let mut ended = Vec::new();
         for (command, (work, _)) in &mut self.installs.running {
             work.take();
-            match work.end() {
-                Some(End::Done) => ended.push((*command, Ok(()))),
-                Some(End::Failed(why)) => ended.push((*command, Err(why.clone()))),
+            match work.outcome() {
+                Some(Outcome::Done) => ended.push((*command, Ok(()))),
+                Some(Outcome::Failed(why)) => ended.push((*command, Err(why.clone()))),
                 Some(_) => ended.push((*command, Err("it was stopped".to_string()))),
                 None => {}
             }

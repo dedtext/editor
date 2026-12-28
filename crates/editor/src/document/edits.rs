@@ -15,7 +15,7 @@ use ropey::Rope;
 use crate::document::doc::{self, Replacement};
 use crate::document::workspace::{Change, WorkspaceHistory};
 use crate::document::{TransactionId, file};
-use crate::system::work::{End, Work};
+use crate::system::work::{Outcome, Work};
 use crate::window::Tabs;
 use crate::workspace::FilePath;
 use crate::workspace::folders;
@@ -146,12 +146,12 @@ impl WorkspaceHistory {
                 Wrote::Left(path) => left.push(path),
             }
         }
-        let why = match work.end() {
+        let why = match work.outcome() {
             None => {
                 return self.applying = Some(Applying { messages, work, id, back, written, left });
             }
-            Some(End::Done) => None,
-            Some(end) => Some(end.why()),
+            Some(Outcome::Done) => None,
+            Some(outcome) => Some(outcome.why()),
         };
         // A change that failed part of the way is recorded too.
         self.record_across(messages.name.into(), back, Some(id));

@@ -159,7 +159,7 @@ impl Default for Clipboard {
 }
 
 /// The result of a copy, a cut or a paste that a [`Selection`](crate::focus::Selection) handled.
-pub(crate) enum Outcome {
+pub(crate) enum ClipboardResult {
     /// The selection gives `content` to put on the clipboard, and the `note` of its toast.
     Copied { content: Content, note: Option<String> },
     /// Nothing goes on the clipboard yet.

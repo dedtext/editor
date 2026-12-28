@@ -1,12 +1,12 @@
 //! The window with the sidebar, the tabs and the status line.
 
+mod background_cache;
 pub(crate) mod bar;
 mod commands;
 pub(crate) mod directory;
 mod drafts;
 pub(crate) mod fit;
 mod handoff;
-mod looks;
 pub(crate) mod modal;
 mod panes;
 pub(crate) mod popout;
@@ -62,7 +62,7 @@ use crate::features::search::workspace;
 use crate::filetype::{Kind, Leads};
 use crate::focus::{self, Focused, PendingFocus, PendingReveal, Selection, UndoTarget, ViewId};
 use crate::media::math::{find_equations, image, unavailable};
-use crate::system::clipboard::{Clipping, Outcome, copied, not_pasted};
+use crate::system::clipboard::{ClipboardResult, Clipping, copied, not_pasted};
 use crate::system::work::{self, Work};
 use crate::system::{Revision, Seen};
 use crate::views::file::{EditState, downcast, read};
@@ -674,7 +674,7 @@ pub(crate) struct Extensions {
     /// The command palette with Go to File and Change Language Mode.
     pub(crate) palette: Palette,
     pub(crate) notebook: NotebookSessions,
-    /// The folders of the projects that the settings looked at, and those of them that the watcher saw a change in.
+    /// The folders whose changes detect a project's tools again, and those of them that the watcher saw a change in.
     pub(crate) projects: files::Interest,
     pub(crate) runner: Runner,
     /// The editor's own linters of the files whose kind has one.
@@ -1030,9 +1030,9 @@ impl Window {
                 let label = folders::label(&self.folders, &tab.path);
                 let late =
                     format!("`{label}` took over {:?} to read", self.shared.limits.background);
-                // The job sends what it read or why it could not, so an end without either is the deadline's.
+                // The job sends what it read or why it could not, so an outcome without either is the deadline's.
                 let late = || (FileRead::View(TabContent::Unreadable(late)), None);
-                let ended = work.take().pop().or_else(|| work.end().map(|_| late()));
+                let ended = work.take().pop().or_else(|| work.outcome().map(|_| late()));
                 let Some((loaded, stamp)) = ended else { continue };
                 tab.stamp = stamp;
                 let doc = match loaded {
@@ -1381,7 +1381,7 @@ impl Root {
         let mut written = Vec::new();
         self.clips.retain_mut(|(work, _)| match work.take().pop() {
             Some(result) => (written.push(result), false).1,
-            None => work.end().is_none(),
+            None => work.outcome().is_none(),
         });
         for result in written {
             match result {
@@ -1921,7 +1921,7 @@ impl Root {
             files.extend(window.tabs.docs().map(scope));
         }
         let limit = window.shared.limits.background;
-        settings.look(ctx, files.into_iter(), (back, limit), &touched);
+        settings.detect_tools(ctx, files.into_iter(), (back, limit), &touched);
         if let Some(folders) = settings.watched() {
             *work::lock(&extensions.projects.0) = folders;
         }
@@ -3129,12 +3129,12 @@ impl Root {
             true => usize::from(extensions.git.diff.side_by_side),
             false => usize::from(view.is_some()),
         };
-        let faces = preview.map(|p| [(ui::icon::CODE, "Code"), (p.glyph, p.name)]);
+        let segments = preview.map(|p| [(ui::icon::CODE, "Code"), (p.glyph, p.name)]);
         // A diff sets its lines inline or side by side.
         let diffs = tab.is_some_and(|tab| *tab.path == *DIFF);
-        let faces = match diffs {
+        let segments = match diffs {
             true => Some([(ui::icon::ROWS, "Inline"), (ui::icon::COLUMNS, "Side by side")]),
-            false => faces,
+            false => segments,
         };
         // The controls of the band are measured where they do not show, so that the band can give its tabs room.
         let keys = |ui: &mut Ui| {
@@ -3175,8 +3175,8 @@ impl Root {
             pressed
         };
         let picker = |ui: &mut Ui, other: &mut usize, with_names: bool| {
-            let faces = faces.as_ref()?;
-            ui::button::segmented_with_names(ui, "view", other, faces, with_names)
+            let segments = segments.as_ref()?;
+            ui::button::segmented_with_names(ui, "view", other, segments, with_names)
                 .changed()
                 .then_some(*other)
         };
@@ -3988,20 +3988,20 @@ impl Root {
             i.events = rest;
             taken
         });
-        let (mut left, mut outcomes) = (Vec::new(), Vec::new());
+        let (mut left, mut results) = (Vec::new(), Vec::new());
         let clipping = self.clipping(ctx);
         match if taken.is_empty() { None } else { self.selection(ctx) } {
             Some(mut selection) => {
                 for event in taken {
-                    let outcome = match &event {
+                    let result = match &event {
                         egui::Event::Copy => selection.copy(&clipping),
                         egui::Event::Cut => selection.cut(&clipping),
                         egui::Event::Paste(text) => selection.paste(&clipping, Some(text)),
                         _ => None,
                     };
-                    match outcome {
-                        Some(outcome) => {
-                            outcomes.push((outcome, matches!(event, egui::Event::Paste(_))))
+                    match result {
+                        Some(result) => {
+                            results.push((result, matches!(event, egui::Event::Paste(_))))
                         }
                         None => left.push(event),
                     }
@@ -4010,8 +4010,8 @@ impl Root {
             None => left = taken,
         }
         ctx.input_mut(|i| i.events.extend(left));
-        for (outcome, pasted) in outcomes {
-            self.apply_outcome(ctx, outcome, pasted);
+        for (result, pasted) in results {
+            self.apply_clipboard_result(ctx, result, pasted);
         }
     }
 
@@ -4020,25 +4020,31 @@ impl Root {
     /// egui pastes only text, so a selection that pastes an image reads the clipboard itself.
     pub(crate) fn paste_from_menu(&mut self, ctx: &egui::Context) -> bool {
         let clipping = self.clipping(ctx);
-        let outcome =
-            self.selection(ctx).and_then(|mut selection| selection.paste(&clipping, None));
-        outcome.map(|outcome| self.apply_outcome(ctx, outcome, true)).is_some()
+        let result = self.selection(ctx).and_then(|mut selection| selection.paste(&clipping, None));
+        result.map(|result| self.apply_clipboard_result(ctx, result, true)).is_some()
     }
 
-    /// Puts what `outcome` gives on the clipboard and says how it went in a toast.
-    pub(crate) fn apply_outcome(&mut self, ctx: &egui::Context, outcome: Outcome, pasted: bool) {
-        match outcome {
-            Outcome::Copied { content, note: Some(note) } => {
+    /// Puts what `result` gives on the clipboard and says how it went in a toast.
+    pub(crate) fn apply_clipboard_result(
+        &mut self,
+        ctx: &egui::Context,
+        result: ClipboardResult,
+        pasted: bool,
+    ) {
+        match result {
+            ClipboardResult::Copied { content, note: Some(note) } => {
                 self.window.shared.copy(ctx, content, note)
             }
-            Outcome::Copied { content, note: None } => {
+            ClipboardResult::Copied { content, note: None } => {
                 if let Err(why) = self.window.shared.platform.clipboard.put(ctx, content) {
                     self.window.shared.toasts.push(copied(Err(why)));
                 }
             }
-            Outcome::Handled => {}
-            Outcome::Failed(why) if pasted => self.window.shared.toasts.push(not_pasted(&why)),
-            Outcome::Failed(why) => self.window.shared.toasts.push(copied(Err(why))),
+            ClipboardResult::Handled => {}
+            ClipboardResult::Failed(why) if pasted => {
+                self.window.shared.toasts.push(not_pasted(&why))
+            }
+            ClipboardResult::Failed(why) => self.window.shared.toasts.push(copied(Err(why))),
         }
     }
 }

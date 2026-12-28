@@ -432,10 +432,10 @@ impl App {
     fn finish_restart(&mut self, ctx: &egui::Context) {
         let Some(Restart { start, .. }) = &mut self.restarting else { return };
         start.take();
-        let Some(end) = start.end().cloned() else { return };
+        let Some(outcome) = start.outcome().cloned() else { return };
         let Some(Restart { windows, .. }) = self.restarting.take() else { return };
-        if end != work::End::Done {
-            return self.restart_failed(ctx, &windows, &end.why());
+        if outcome != work::Outcome::Done {
+            return self.restart_failed(ctx, &windows, &outcome.why());
         }
         // A window that opened since the handover closes too, and keeps its backups.
         for slot in &self.slots {

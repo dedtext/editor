@@ -26,7 +26,7 @@ use std::time::{Duration, Instant};
 use crate::focus::ViewId;
 use crate::system::Limits;
 use crate::system::preferences::published;
-use crate::system::state::{ClosedTerminal, Outcome, ResumeTerminal};
+use crate::system::state::{ClosedTerminal, CommandExit, ResumeTerminal};
 use crate::system::work;
 use crate::window::{
     Choice, Choices, Command, Confirmation, Effect, Extension, Root, Tab, TabContent, Window,
@@ -265,7 +265,7 @@ impl Terminals {
                 screen,
                 shown,
                 bell: session.bell || (rang && !shown),
-                outcome: ended.or(session.outcome).map(|status| Outcome { status }),
+                outcome: ended.or(session.outcome).map(|status| CommandExit { status }),
             });
         }
         terminals

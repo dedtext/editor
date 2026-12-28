@@ -11,14 +11,14 @@ use std::io::Read as _;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use ui::Outcome as Face;
+use ui::RunState;
 use ui::code::{CodeEditor, LineKey};
 
 use crate::document::{Doc, DocId};
 use crate::filetype::Kind;
 use crate::focus::ViewId;
 use crate::system::engine::Engine;
-use crate::system::work::{self, End, Stdin, Work};
+use crate::system::work::{self, Outcome, Stdin, Work};
 use crate::system::{Revision, Seen};
 use crate::window::{Extension, Window};
 use crate::workspace::FilePath;
@@ -56,17 +56,17 @@ pub(crate) struct Service {
 }
 
 impl Service {
-    /// Chooses the face of the service's key.
+    /// Chooses the state that the service's key shows.
     ///
-    /// A service that exited by a signal is drawn as stopped. A container whose health check is starting has no face.
-    pub(crate) fn face(&self) -> Face {
+    /// A service that exited by a signal and a container whose health check is starting are ready.
+    pub(crate) fn run_state(&self) -> RunState {
         match self.state.as_str() {
-            "running" if self.health == "unhealthy" => Face::Failed,
-            "running" if self.health == "starting" => Face::Ready,
-            "running" => Face::Passed,
-            "restarting" | "dead" => Face::Failed,
-            "exited" if ![0, 130, 137, 143].contains(&self.exit_code) => Face::Failed,
-            _ => Face::Ready,
+            "running" if self.health == "unhealthy" => RunState::Failed,
+            "running" if self.health == "starting" => RunState::Ready,
+            "running" => RunState::Passed,
+            "restarting" | "dead" => RunState::Failed,
+            "exited" if ![0, 130, 137, 143].contains(&self.exit_code) => RunState::Failed,
+            _ => RunState::Ready,
         }
     }
 
@@ -239,13 +239,13 @@ impl Containers {
         let dir = full.parent().unwrap_or(root).to_path_buf();
         let name = full.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         if watch.services_query.is_some() {
-            // The answer may come a frame before the end, so it is read as soon as it comes.
-            let (printed, end) = work::poll(&mut watch.services_query);
+            // The answer may come a frame before the outcome, so it is read as soon as it comes.
+            let (printed, outcome) = work::poll(&mut watch.services_query);
             if let Some(printed) = printed.last() {
                 watch.services = services(printed);
             }
-            match end {
-                Some(End::Done) => {}
+            match outcome {
+                Some(Outcome::Done) => {}
                 Some(_) => watch.services = None,
                 None => return,
             }
@@ -292,9 +292,9 @@ impl Extension for Containers {
         self.front = front;
     }
 
-    /// Marks the key of each service of `doc` with the service's latest face.
+    /// Marks the key of each service of `doc` with the service's latest state.
     ///
-    /// That face is newer than how a run of the key ended, and is never faded.
+    /// That state is newer than how a run of the key ended, and is never faded.
     fn gutter(
         &mut self,
         _: &mut egui::Ui,
@@ -308,7 +308,7 @@ impl Extension for Containers {
             let resting =
                 |key: &&mut LineKey| key.line == runnable.line && key.glyph == ui::icon::PLAY;
             for key in editor.keys.iter_mut().filter(resting) {
-                (key.outcome, key.note, key.faded) = (service.face(), service.note(), false);
+                (key.state, key.note, key.faded) = (service.run_state(), service.note(), false);
                 let bands =
                     editor.bands.iter_mut().filter(|band| band.lines.start == runnable.line);
                 bands.for_each(|band| band.faded = false);
@@ -356,9 +356,9 @@ mod tests {
         let array = r#"[{"Service":"web","State":"running","Health":"healthy","ExitCode":0,"Publishers":[{"URL":"0.0.0.0","TargetPort":80,"PublishedPort":8080,"Protocol":"tcp"},{"URL":"::","TargetPort":80,"PublishedPort":8080,"Protocol":"tcp"},{"URL":"","TargetPort":443,"PublishedPort":0,"Protocol":"tcp"}]},{"Service":"db","State":"exited","Health":"","ExitCode":1,"Publishers":null}]"#;
         let found = services(array).unwrap();
         assert_eq!(found["web"].note(), "Running · healthy · localhost:8080 → 80");
-        assert_eq!(found["web"].face(), Face::Passed);
+        assert_eq!(found["web"].run_state(), RunState::Passed);
         assert_eq!(found["db"].note(), "Exited (1)");
-        assert_eq!(found["db"].face(), Face::Failed);
+        assert_eq!(found["db"].run_state(), RunState::Failed);
         let lines = "{\"Service\":\"web\",\"State\":\"exited\",\"ExitCode\":0}\n{\"Service\":\"web\",\"State\":\"running\",\"ExitCode\":0}\n";
         assert_eq!(services(lines).unwrap()["web"].state, "running");
         assert_eq!(services("").unwrap(), BTreeMap::new());
@@ -370,8 +370,8 @@ mod tests {
         let printed = r#"[{"Names":["shop_web_1"],"State":"running","Status":"Up 3 minutes (unhealthy)","Labels":{"com.docker.compose.service":"web"}},{"State":"running","Labels":"com.docker.compose.service=db,other=x"}]"#;
         let found = services(printed).unwrap();
         assert_eq!(found["web"].health, "unhealthy");
-        assert_eq!(found["web"].face(), Face::Failed);
-        assert_eq!(found["db"].face(), Face::Passed);
+        assert_eq!(found["web"].run_state(), RunState::Failed);
+        assert_eq!(found["db"].run_state(), RunState::Passed);
     }
 
     #[test]
@@ -383,10 +383,10 @@ mod tests {
             ports: Vec::new(),
         };
         for exit_code in [0, 130, 137, 143] {
-            assert_eq!(service("exited", "", exit_code).face(), Face::Ready);
+            assert_eq!(service("exited", "", exit_code).run_state(), RunState::Ready);
         }
-        assert_eq!(service("running", "starting", 0).face(), Face::Ready);
-        assert_eq!(service("restarting", "", 1).face(), Face::Failed);
+        assert_eq!(service("running", "starting", 0).run_state(), RunState::Ready);
+        assert_eq!(service("restarting", "", 1).run_state(), RunState::Failed);
         assert_eq!(service("created", "", 0).note(), "Created");
     }
 

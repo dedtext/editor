@@ -83,7 +83,7 @@ fn a_search_reads_open_files_and_leaves_out_ignored_filtered_and_binary_ones() {
     let mut found = Vec::new();
     soon(|| {
         found.extend(work.take().into_iter().flatten());
-        work.end().is_some()
+        work.outcome().is_some()
     });
     found.sort_by(|a, b| a.path.cmp(&b.path));
     let files: Vec<_> = found.iter().map(|h| (h.path.as_str(), h.version, h.total)).collect();

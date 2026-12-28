@@ -77,29 +77,29 @@ fn a_gutter_key_shows_what_its_action_came_to_and_its_glyph_under_the_pointer() 
         let drawn = shot.texts.into_iter().filter(|p| icons.contains(&p.text.as_str()));
         drawn.map(|p| (p.text, p.color, p.rect.center())).collect::<Vec<_>>()
     };
-    let keyed = |outcome, faded| LineKey { faded, outcome, ..LineKey::new(0, "Run Test") };
+    let keyed = |state, faded| LineKey { faded, state, ..LineKey::new(0, "Run Test") };
     let t = Theme::dark();
     for (key, glyph, color) in [
-        (keyed(Outcome::Ready, false), PLAY, t.muted),
-        (keyed(Outcome::Passed, false), CHECK_CIRCLE, t.success),
-        (keyed(Outcome::Failed, false), X_CIRCLE, t.danger),
-        (keyed(Outcome::Failed, true), X_CIRCLE, t.subtle),
-        (keyed(Outcome::Stopped, false), PLAY, t.muted),
-        (keyed(Outcome::Changed, false), WARNING_CIRCLE, t.warn),
-        (keyed(Outcome::Changed, true), WARNING_CIRCLE, t.subtle),
+        (keyed(RunState::Ready, false), PLAY, t.muted),
+        (keyed(RunState::Passed, false), CHECK_CIRCLE, t.success),
+        (keyed(RunState::Failed, false), X_CIRCLE, t.danger),
+        (keyed(RunState::Failed, true), X_CIRCLE, t.subtle),
+        (keyed(RunState::Stopped, false), PLAY, t.muted),
+        (keyed(RunState::Changed, false), WARNING_CIRCLE, t.warn),
+        (keyed(RunState::Changed, true), WARNING_CIRCLE, t.subtle),
     ] {
         let drawn: Vec<_> = glyphs(key, Vec::new()).into_iter().map(|(g, c, _)| (g, c)).collect();
         assert_eq!(drawn, [(glyph.to_string(), color)]);
     }
-    let at = glyphs(keyed(Outcome::Failed, false), Vec::new())[0].2;
+    let at = glyphs(keyed(RunState::Failed, false), Vec::new())[0].2;
     for _ in 0..2 {
-        glyphs(keyed(Outcome::Failed, false), vec![Event::PointerMoved(at)]);
+        glyphs(keyed(RunState::Failed, false), vec![Event::PointerMoved(at)]);
     }
-    let hovered = glyphs(keyed(Outcome::Failed, false), vec![Event::PointerMoved(at)]);
+    let hovered = glyphs(keyed(RunState::Failed, false), vec![Event::PointerMoved(at)]);
     let hovered: Vec<_> = hovered.iter().map(|(g, c, _)| (g.as_str(), *c)).collect();
     assert_eq!(hovered, [(PLAY, t.accent)]);
     let mut editing = Editing::on(pane(), "def a():\n    pass\n", (0, 0));
-    editing.editor.keys = vec![keyed(Outcome::Running, false)];
+    editing.editor.keys = vec![keyed(RunState::Running, false)];
     let shot = editing.frame(Vec::new());
     let accent = egui::epaint::ColorMode::Solid(t.accent);
     assert!(
@@ -396,7 +396,7 @@ fn a_passed_status_has_its_keys_green_glyph_and_muted_words_and_a_faded_one_rece
     let mut editing = Editing::on(pane(), "# %%\nx = 1\n", (0, 0));
     let t = Theme::dark();
     for (faded, tone) in [(false, t.success), (true, t.subtle)] {
-        let status = Some((Outcome::Passed, "[5] 12ms".to_string()));
+        let status = Some((RunState::Passed, "[5] 12ms".to_string()));
         editing.editor.bands = vec![Band { lines: 0..2, current: false, status, faded }];
         let shot = editing.blocked(Vec::new(), &mut |ui, _| ui.add_space(10.0));
         assert_eq!(shot.find(" 12ms").color, t.muted);
@@ -407,7 +407,7 @@ fn a_passed_status_has_its_keys_green_glyph_and_muted_words_and_a_faded_one_rece
 #[test]
 fn a_bands_block_moves_the_lines_below_by_its_height_and_a_click_lands_on_the_line_clicked() {
     let mut editing = Editing::on(pane(), "# %%\nx = 1\ny = 2\n\n# %%\nz = 3\n", (0, 0));
-    let status = Some((Outcome::Passed, "1 ms".to_string()));
+    let status = Some((RunState::Passed, "1 ms".to_string()));
     editing.editor.bands = vec![Band { lines: 0..3, current: true, status, faded: false }];
     let mut block = |ui: &mut Ui, _: usize| ui.add_space(100.0);
     let shot = (0..3).map(|_| editing.blocked(Vec::new(), &mut block)).last().expect("drawn");

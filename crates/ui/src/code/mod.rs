@@ -43,7 +43,7 @@ use ropey::Rope;
 
 use crate::markup::append;
 use crate::menu::MenuItem;
-use crate::outcome::Outcome;
+use crate::run_state::RunState;
 use crate::squiggle;
 use crate::theme::{self, BODY, CODE, GUTTER, HINT, SMALL, SUBTITLE, Theme, theme};
 
@@ -194,13 +194,13 @@ pub struct Band {
     pub lines: Range<usize>,
     /// Whether the caret is in the band.
     pub current: bool,
-    /// The outcome of the band's run.
+    /// The state of the band's run.
     ///
     /// The words are in `danger` where the run failed, in the accent while running, in `warn` where it found a change,
     /// and in `muted` otherwise. Its glyph is in the color of the key's glyph, so a pass is in `success` though its
     /// words are muted. A ready status has no glyph. A count in brackets that starts the words, such as a notebook
     /// cell's `[7]`, is in the code's face, and so is a time after it, such as `[*] 15s`.
-    pub status: Option<(Outcome, String)>,
+    pub status: Option<(RunState, String)>,
     /// Whether the status is from the text before its last change.
     pub faded: bool,
 }
@@ -214,7 +214,7 @@ pub struct LineKey {
     pub glyph: &'static str,
     /// The label of another right-click action for the line.
     pub alternate: Option<String>,
-    pub outcome: Outcome,
+    pub state: RunState,
     /// Whether the result is from the text before its last change.
     pub faded: bool,
     /// The note that the pointer on the key shows, such as the state of what the key started, or none where empty.
@@ -235,7 +235,7 @@ impl LineKey {
             label: label.into(),
             glyph: crate::icon::PLAY,
             alternate: None,
-            outcome: Outcome::Ready,
+            state: RunState::Ready,
             faded: false,
             note: String::new(),
             actions: Vec::new(),
@@ -916,8 +916,8 @@ pub fn line_key(ui: &mut Ui, found: &LineKey) -> Response {
 /// The code cells of a notebook's section and how their runs went.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Summary {
-    /// The outcome of the runs of its cells, and the words that say it, such as a time or `waiting`.
-    pub status: Option<(Outcome, String)>,
+    /// The state of the runs of its cells, and the words that say it, such as a time or `waiting`.
+    pub status: Option<(RunState, String)>,
     /// The count of its code cells.
     pub cells: Option<usize>,
     pub folded: bool,
@@ -984,12 +984,12 @@ fn toggle_parts<'a>(ui: &Ui, summary: &'a Summary, mut right: Pos2) -> TogglePar
         parts.push((at, galley, t.subtle, ""));
         right.x -= column.size().x + t.gap;
     }
-    if let Some((outcome, words)) = &summary.status {
+    if let Some((state, words)) = &summary.status {
         // A time is in the code's face, and a word is in Inter.
         let timed = words.starts_with(|c: char| c.is_ascii_digit());
         let face = if timed { mono.clone() } else { FontId::proportional(HINT) };
-        let status = (*outcome, summary.faded);
-        for part in crate::outcome::status(ui, &mut right, status, [(words.as_str(), face)]) {
+        let status = (*state, summary.faded);
+        for part in crate::run_state::status(ui, &mut right, status, [(words.as_str(), face)]) {
             covered = covered.union(part.0);
             parts.push(part);
         }
@@ -1001,10 +1001,10 @@ fn toggle_parts<'a>(ui: &Ui, summary: &'a Summary, mut right: Pos2) -> TogglePar
 fn face(ui: &Ui, rect: Rect, response: Response, found: &LineKey) -> Response {
     let t = theme(ui);
     let response = response.on_hover_cursor(theme::key_cursor());
-    let (glyph, color) = match (response.hovered(), found.outcome) {
+    let (glyph, color) = match (response.hovered(), found.state) {
         (true, _) => (found.glyph, t.accent),
-        (false, Outcome::Ready | Outcome::Stopped) => (found.glyph, t.muted),
-        (false, outcome) => crate::outcome::outcome_face(&t, outcome, found.faded),
+        (false, RunState::Ready | RunState::Stopped) => (found.glyph, t.muted),
+        (false, state) => crate::run_state::glyph(&t, state, found.faded),
     };
     crate::glyph::glyph(ui, rect, glyph, SMALL, color);
     crate::note(response, &found.note)

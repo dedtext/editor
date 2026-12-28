@@ -156,7 +156,7 @@ pub enum Swatch {
 /// The choices of a [`palette`] that a frame picked and highlighted, and whether the pick had the primary modifier.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
-pub struct Outcome {
+pub struct PaletteResponse {
     /// The choice picked, which also closes it.
     pub picked: Option<usize>,
     /// The choice that the keys or the pointer last rested on, while it stays open with choices.
@@ -217,7 +217,7 @@ const REACH: f32 = 2.0 / 3.0;
 ///
 /// - Up and Down move the highlight, and so does a moving pointer. Typing moves it back to the top.
 /// - Enter or a click picks a choice. Escape or a click outside closes the palette.
-/// - A pick with ⌘ or Ctrl down sets [`Outcome::modified`].
+/// - A pick with ⌘ or Ctrl down sets [`PaletteResponse::modified`].
 /// - A `query` that starts with a mode's prefix shows that mode's glyph and placeholder. Backspace in the empty box
 ///   leaves the mode.
 ///
@@ -230,13 +230,13 @@ pub fn palette(
     query: &mut String,
     prompt: (&str, &[(Mode, &str)]),
     choose: impl Fn(&str) -> (Vec<Choice>, Option<Tally>),
-) -> Outcome {
+) -> PaletteResponse {
     draw(ui, (open, query), prompt, None, choose)
 }
 
 /// Draws a [`palette`] that shows the name `parent` of the list above before the query.
 ///
-/// Escape or Backspace in the empty box leaves it open and sets [`Outcome::back`], for the list above to take its
+/// Escape or Backspace in the empty box leaves it open and sets [`PaletteResponse::back`], for the list above to take its
 /// place. A click outside still closes it.
 pub fn palette_under(
     ui: &mut Ui,
@@ -244,7 +244,7 @@ pub fn palette_under(
     parent: &str,
     placeholder: &str,
     choose: impl Fn(&str) -> (Vec<Choice>, Option<Tally>),
-) -> Outcome {
+) -> PaletteResponse {
     draw(ui, (open, query), (placeholder, &[]), Some(parent), choose)
 }
 
@@ -254,9 +254,9 @@ fn draw(
     (placeholder, modes): (&str, &[(Mode, &str)]),
     parent: Option<&str>,
     choose: impl Fn(&str) -> (Vec<Choice>, Option<Tally>),
-) -> Outcome {
+) -> PaletteResponse {
     if !*open {
-        return Outcome::default();
+        return PaletteResponse::default();
     }
     crate::popover::cover(ui.ctx());
     let t = theme(ui);
@@ -462,7 +462,7 @@ fn draw(
     } else {
         ui.data_mut(|d| d.insert_temp(highlight_id, highlight));
     }
-    Outcome { picked, highlighted, modified: picked_modified, back }
+    PaletteResponse { picked, highlighted, modified: picked_modified, back }
 }
 
 /// Adds `add` in a `Ui` that is disabled unless `enabled`, without the fade.

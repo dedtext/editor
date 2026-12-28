@@ -96,9 +96,9 @@ pub fn square_key(ui: &mut Ui, glyph: &str, note: &str, key: &str) -> Response {
 /// The state that a key of the tab band shows.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct KeyState {
-    /// Whether the key is the chosen face of a [`tool_switch`].
+    /// Whether the key is the chosen segment of a [`tool_switch`].
     pub on: bool,
-    /// Whether the key is a face of a [`tool_switch`] rather than a key of its own.
+    /// Whether the key is a segment of a [`tool_switch`] rather than a key of its own.
     pub segment: bool,
     /// Whether a click opens a menu. A caret after the glyph shows the menu.
     pub menu: bool,
@@ -550,18 +550,18 @@ pub(crate) fn clear_at_rest(ui: &mut Ui, button: Button) -> Response {
     .inner
 }
 
-/// A segmented switch whose faces are the glyphs and names in `faces`.
+/// A segmented switch whose segments are the glyphs and names in `segments`.
 ///
-/// A face with its name keeps the glyph and sets the name after the glyph. A face without it names itself in a note.
+/// A segment with its name sets the name after the glyph. A segment without it names itself in a note.
 pub fn segmented_with_names(
     ui: &mut Ui,
     id_salt: &str,
     selected: &mut usize,
-    faces: &[(&str, &str)],
+    segments: &[(&str, &str)],
     with_names: bool,
 ) -> Response {
-    let faces: Vec<Face> = (faces.iter())
-        .map(|&(glyph, name)| Face {
+    let segments: Vec<Segment> = (segments.iter())
+        .map(|&(glyph, name)| Segment {
             glyph: Some(glyph),
             word: with_names.then_some(name),
             note: (!with_names).then_some(name),
@@ -569,16 +569,16 @@ pub fn segmented_with_names(
             caret: false,
         })
         .collect();
-    segmented(ui, id_salt, selected, &faces)
+    segmented(ui, id_salt, selected, &segments)
 }
 
-/// Draws a segmented switch of tools with the glyphs of `keys` as its faces, and returns the key clicked.
+/// Draws a segmented switch of tools with the glyphs of `keys` as its segments, and returns the key clicked.
 ///
-/// The key whose state is on is the chosen face. A click on the chosen face counts too, so that a face with a menu
-/// opens the menu. A face names itself and its shortcut in a note.
+/// The key whose state is on is the chosen segment. A click on the chosen segment counts too, so that a segment with a
+/// menu opens the menu. A segment names itself and its shortcut in a note.
 pub fn tool_switch(ui: &mut Ui, id_salt: &str, keys: &[GroupKey]) -> Option<usize> {
-    let faces: Vec<Face> = (keys.iter())
-        .map(|key| Face {
+    let segments: Vec<Segment> = (keys.iter())
+        .map(|key| Segment {
             glyph: Some(key.state.glyph.unwrap_or(key.glyph)),
             word: None,
             note: Some(key.note),
@@ -587,31 +587,31 @@ pub fn tool_switch(ui: &mut Ui, id_salt: &str, keys: &[GroupKey]) -> Option<usiz
         })
         .collect();
     let mut chosen = keys.iter().position(|key| key.state.on).unwrap_or(usize::MAX);
-    segmented_clicked(ui, id_salt, &mut chosen, &faces).1
+    segmented_clicked(ui, id_salt, &mut chosen, &segments).1
 }
 
-/// A segmented switch whose faces are the short words `faces`.
+/// A segmented switch whose segments are the short words `words`.
 ///
-/// The switch fills its width, which the faces share evenly unless a face needs more. A `selected` past the faces
+/// The switch fills its width, which the segments share evenly unless one needs more. A `selected` past the segments
 /// chooses none of them.
 pub fn segmented_words(
     ui: &mut Ui,
     id_salt: &str,
     selected: &mut usize,
-    faces: &[&str],
+    words: &[&str],
 ) -> Response {
-    let faces: Vec<Face> = faces
+    let segments: Vec<Segment> = words
         .iter()
-        .map(|&word| Face { glyph: None, word: Some(word), note: None, key: "", caret: false })
+        .map(|&word| Segment { glyph: None, word: Some(word), note: None, key: "", caret: false })
         .collect();
-    segmented(ui, id_salt, selected, &faces)
+    segmented(ui, id_salt, selected, &segments)
 }
 
-/// A face of a segmented switch, which has a glyph, a word or both.
-struct Face<'a> {
+/// A segment of a segmented switch, which has a glyph, a word or both.
+struct Segment<'a> {
     glyph: Option<&'a str>,
     word: Option<&'a str>,
-    /// The name that a note shows over a face whose word is hidden.
+    /// The name that a note shows over a segment whose word is hidden.
     note: Option<&'a str>,
     /// The shortcut that the note shows after the name.
     key: &'a str,
@@ -619,22 +619,22 @@ struct Face<'a> {
     caret: bool,
 }
 
-/// Draws a segmented switch of `faces`.
+/// Draws a segmented switch of `segments`.
 ///
-/// The chosen face is a key as tall as the track, raised by a shadow and framed by a hairline over the track's. Faces
-/// of plain words share the width that the switch is given.
-fn segmented(ui: &mut Ui, id_salt: &str, selected: &mut usize, faces: &[Face]) -> Response {
-    segmented_clicked(ui, id_salt, selected, faces).0
+/// The chosen segment is a key as tall as the track, raised by a shadow and framed by a hairline over the track's.
+/// Segments of plain words share the width that the switch is given.
+fn segmented(ui: &mut Ui, id_salt: &str, selected: &mut usize, segments: &[Segment]) -> Response {
+    segmented_clicked(ui, id_salt, selected, segments).0
 }
 
-/// Draws a [`segmented`] switch and returns the face clicked.
+/// Draws a [`segmented`] switch and returns the segment clicked.
 ///
-/// A click on the chosen face counts too.
+/// A click on the chosen segment counts too.
 fn segmented_clicked(
     ui: &mut Ui,
     id_salt: &str,
     selected: &mut usize,
-    faces: &[Face],
+    segments: &[Segment],
 ) -> (Response, Option<usize>) {
     let t = theme(ui);
     let mut clicked = None;
@@ -646,21 +646,21 @@ fn segmented_clicked(
     };
     // A glyph before a word stands in a cell as wide as the glyph's font is tall.
     let cell = SMALL;
-    let mut widths: Vec<f32> = (faces.iter())
-        .map(|face| {
-            let inner = match (face.glyph, face.word) {
+    let mut widths: Vec<f32> = (segments.iter())
+        .map(|segment| {
+            let inner = match (segment.glyph, segment.word) {
                 (Some(glyph), None) => layout(glyph, &glyph_font),
                 (glyph, Some(word)) => {
                     glyph.map_or(0.0, |_| cell + t.gap * 0.75) + layout(word, &word_font)
                 }
                 (None, None) => 0.0,
             };
-            (inner + 2.0 * t.gap).round() + if face.caret { caret_width(ui) } else { 0.0 }
+            (inner + 2.0 * t.gap).round() + if segment.caret { caret_width(ui) } else { 0.0 }
         })
         .collect();
-    // Words share the width evenly, so that each face is as wide as the widest needs and the switch reaches the edge.
-    let words = faces.iter().all(|face| face.glyph.is_none());
-    let even = ui.available_width() / faces.len().max(1) as f32;
+    // Words share the width evenly, so that each segment is as wide as the widest and the switch reaches the edge.
+    let words = segments.iter().all(|segment| segment.glyph.is_none());
+    let even = ui.available_width() / segments.len().max(1) as f32;
     if words && widths.iter().all(|width| *width <= even) {
         widths.fill(even);
     }
@@ -672,16 +672,16 @@ fn segmented_clicked(
     let corners = CornerRadius::same(t.radius + 1);
     painter.rect(rect, corners, t.bg, Stroke::new(1.0, t.line), StrokeKind::Inside);
     let mut x = rect.left();
-    for (i, (face, width)) in faces.iter().zip(widths).enumerate() {
+    for (i, (segment, width)) in segments.iter().zip(widths).enumerate() {
         let key = Rect::from_min_size(pos2(x, rect.top()), Vec2::new(width, height));
         x += width;
         let mut pressed = ui.interact(key, id.with(i), Sense::click());
-        if let Some(note) = face.note {
-            pressed = crate::popover::note_with_key(pressed, note, face.key);
+        if let Some(note) = segment.note {
+            pressed = crate::popover::note_with_key(pressed, note, segment.key);
         }
         if pressed.clicked() {
             clicked = Some(i);
-            if face.caret {
+            if segment.caret {
                 opens_menu(ui, key);
             }
         }
@@ -698,11 +698,11 @@ fn segmented_clicked(
             painter.rect(key, corners, t.thumb, edge, StrokeKind::Inside);
         }
         let color = if chosen || pressed.hovered() { t.text } else { t.muted };
-        if face.caret {
+        if segment.caret {
             menu_caret(ui, key, color);
         }
-        let key = if face.caret { key.with_max_x(key.right() - caret_width(ui)) } else { key };
-        match (face.glyph, face.word) {
+        let key = if segment.caret { key.with_max_x(key.right() - caret_width(ui)) } else { key };
+        match (segment.glyph, segment.word) {
             (Some(glyph), None) => _ = crate::glyph::glyph(ui, key, glyph, SMALL, color),
             (None, Some(word)) => {
                 _ = painter.text(

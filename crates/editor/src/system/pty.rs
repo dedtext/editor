@@ -139,13 +139,13 @@ impl Pty {
         let mut outputs = Vec::new();
         loop {
             outputs.extend(self.take());
-            if self.work.end().is_some() || Instant::now() >= until {
+            if self.work.outcome().is_some() || Instant::now() >= until {
                 break;
             }
             std::thread::sleep(Duration::from_millis(2));
         }
         let exited = outputs.iter().any(|output| matches!(output, Output::Exited(_)));
-        let stopped = self.work.end().is_some();
+        let stopped = self.work.outcome().is_some();
         let child = self.child.filter(|_| stopped && !exited);
         (outputs, child.map(|child| (self.master.as_raw_fd(), child)))
     }
@@ -187,7 +187,8 @@ impl Pty {
     ///
     /// It is none until a [`Pty::take`] after the failure.
     pub(crate) fn failure(&self) -> Option<String> {
-        self.work.end().filter(|end| matches!(end, work::End::Failed(_))).map(work::End::why)
+        let outcome = self.work.outcome()?;
+        matches!(outcome, work::Outcome::Failed(_)).then(|| outcome.why())
     }
 
     /// Writes `bytes` to the child off the frame.

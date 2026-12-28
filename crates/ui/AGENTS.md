@@ -9,7 +9,7 @@ app. It starts no thread. A find gives its caller the searches to run off the fr
 Write an atom as a free function over `&mut Ui` and the value it edits. A public atom takes what a thing means and
 never how it looks. Let it read `Theme` through `theme(ui)` instead of taking a color, a size or a font. Where one look
 differs by meaning, such as a ring next to the work and the same ring echoed elsewhere, take the meaning as an enum
-like `Outcome`. When you need a new visual meaning, add an atom or a variant for it rather than a style parameter.
+like `RunState`. When you need a new visual meaning, add an atom or a variant for it rather than a style parameter.
 
 - A `pub(crate)` primitive such as `spinner::ring` or `glyph::glyph` may take a color, so that each public atom picks
   its token in one place.
@@ -63,7 +63,7 @@ Buttons
 - `ui.button` draws any other action.
 - `button::segmented_with_names` switches between glyphs that may show their names.
 - `button::segmented_words` switches between short words across the full width.
-- `button::tool_switch` switches between tools, whose faces may open a menu.
+- `button::tool_switch` switches between tools, whose segments may open a menu.
   Every segmented switch draws through one body, which reads only the theme, so each draws the same track and thumb wherever it stands.
 - `button::toggle` turns a plain choice on or off, as a knob on a sunken track. Keep checkboxes for lists.
 

@@ -3,7 +3,7 @@ use std::time::{Duration, Instant};
 
 use egui::Modifiers;
 use serde_json::json;
-use ui::Outcome as Face;
+use ui::RunState;
 use ui::code::Edits;
 use ui::testing::{Screen, Screenshot, press, wheel};
 
@@ -265,7 +265,7 @@ fn a_saved_output_of_html_without_an_image_shows_its_text_and_keeps_its_html() {
     });
     let cell = saved_cell("df", std::slice::from_ref(&output));
     let parts = saved::read_notebook(&ipynb(json!([cell]))).records[0].parts.clone();
-    let execution = session::Execution::restored((1, 0, 0), (Face::Passed, None), parts);
+    let execution = session::Execution::restored((1, 0, 0), (RunState::Passed, None), parts);
     assert_eq!(execution.output.text, "   a\n0  1");
     assert!(execution.output.rich.is_empty());
     assert_eq!(
@@ -312,8 +312,8 @@ fn a_cell_that_closes_or_moves_the_output_of_the_kernel_leaves_the_next_cells_ou
     let text = "# %%\nimport os\nos.close(1)\n\n# %%\nprint('after a close')\n\n# %%\nos.dup2(os.open(os.devnull, os.O_WRONLY), 1)\n\n# %%\nprint('after a move')\n";
     let (_, notebook, doc) = ran_all("recapture", text);
     let overlay = notebook.overlay(&doc, doc.cells()).unwrap();
-    let faces: Vec<_> = overlay.marks.iter().map(|m| m.as_ref().map(|m| m.face)).collect();
-    assert!(faces.iter().all(|face| *face == Some(Face::Passed)), "{faces:?}");
+    let states: Vec<_> = overlay.marks.iter().map(|m| m.as_ref().map(|m| m.state)).collect();
+    assert!(states.iter().all(|state| *state == Some(RunState::Passed)), "{states:?}");
     let printed = printed(&notebook, &doc);
     assert!(
         printed.contains(&(1, "after a close".into()))
@@ -328,7 +328,7 @@ fn a_notebook_run_attributes_output_and_its_failure_to_cells() {
     let (_, notebook, doc) = ran_all("notebook", text);
     assert_eq!(doc.cells().len(), 2);
     let overlay = notebook.overlay(&doc, doc.cells()).unwrap();
-    assert_eq!(overlay.marks[1].as_ref().unwrap().face, Face::Failed);
+    assert_eq!(overlay.marks[1].as_ref().unwrap().state, RunState::Failed);
     let output = overlay.printed[1].as_ref().unwrap();
     let (head, tail) = output.text.split_once("  File ").unwrap();
     assert_eq!(head, "second\nTraceback (most recent call last):\n");
@@ -374,9 +374,9 @@ fn statuses(notebook: &NotebookSessions, doc: &Doc) -> Vec<String> {
     overlay.marks.iter().map(status).collect()
 }
 
-/// Reads the face of the mark of cell `k` of `doc` in `notebook`.
-fn face(notebook: &NotebookSessions, doc: &Doc, k: usize) -> Face {
-    notebook.overlay(doc, doc.cells()).unwrap().marks[k].as_ref().unwrap().face
+/// Reads the state of the mark of cell `k` of `doc` in `notebook`.
+fn state(notebook: &NotebookSessions, doc: &Doc, k: usize) -> RunState {
+    notebook.overlay(doc, doc.cells()).unwrap().marks[k].as_ref().unwrap().state
 }
 
 thread_local! {
@@ -569,7 +569,7 @@ fn clear_ends_python_and_starts_the_counts_over() {
     notebook.clear(doc.id());
     assert!(!notebook.shows(doc.id()));
     ran(&mut notebook, &root, &doc, (1, Mode::Only));
-    assert_eq!(face(&notebook, &doc, 1), Face::Failed);
+    assert_eq!(state(&notebook, &doc, 1), RunState::Failed);
     assert_eq!(statuses(&notebook, &doc), ["-", "[1]"]);
 }
 
@@ -582,7 +582,7 @@ fn run_all_starts_a_new_python_without_the_names_of_a_deleted_cell() {
     doc.splice(0..text.find("# %%\nprint").unwrap(), "");
     started(&mut notebook, &root, &doc, (None, Mode::All));
     finished(&mut notebook, &doc);
-    assert_eq!(face(&notebook, &doc, 0), Face::Failed);
+    assert_eq!(state(&notebook, &doc, 0), RunState::Failed);
 }
 
 #[test]
@@ -805,7 +805,7 @@ fn stop_interrupts_the_cell_and_its_subprocesses_and_keeps_the_names() {
     let child: libc::pid_t = printed(&notebook, &doc)[0].1.parse().unwrap();
     notebook.stop(doc.id());
     finished(&mut notebook, &doc);
-    assert_eq!(face(&notebook, &doc, 1), Face::Stopped);
+    assert_eq!(state(&notebook, &doc, 1), RunState::Stopped);
     let start = Instant::now();
     // SAFETY: `kill` with signal 0 only checks that the process exists.
     while unsafe { libc::kill(child, 0) } == 0
@@ -832,7 +832,7 @@ fn stop_interrupts_a_sleeping_cell_and_keeps_the_names() {
     pumped(&mut notebook, &doc, |n, d| printed(n, d).iter().any(|(_, text)| text == "started"));
     notebook.stop(doc.id());
     finished(&mut notebook, &doc);
-    assert_eq!(face(&notebook, &doc, 1), Face::Stopped);
+    assert_eq!(state(&notebook, &doc, 1), RunState::Stopped);
     ran(&mut notebook, &root, &doc, (2, Mode::Only));
     assert_eq!(printed(&notebook, &doc).last().unwrap(), &(2, "1".to_string()));
 }
@@ -845,7 +845,7 @@ fn a_cell_that_ignores_stop_is_killed_with_its_python_after_the_grace() {
     pumped(&mut notebook, &doc, |n, d| !printed(n, d).is_empty());
     notebook.stop(doc.id());
     finished(&mut notebook, &doc);
-    assert_eq!(face(&notebook, &doc, 0), Face::Stopped);
+    assert_eq!(state(&notebook, &doc, 0), RunState::Stopped);
     assert!(notebook.python_status(&doc).is_none());
 }
 
@@ -1441,7 +1441,7 @@ fn a_deleted_cell_whose_names_python_holds_leaves_its_readers_stale_until_forgot
     notebook.sessions.get_mut(&doc.id()).unwrap().forget(ghost);
     assert!(notebook.sessions[&doc.id()].ghosts(&present).is_empty());
     ran(&mut notebook, &root, &doc, (0, Mode::Only));
-    assert_eq!(face(&notebook, &doc, 0), Face::Failed);
+    assert_eq!(state(&notebook, &doc, 0), RunState::Failed);
 }
 
 #[test]

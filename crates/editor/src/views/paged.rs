@@ -50,8 +50,8 @@ impl<T: Send + 'static> PageCache<T> {
                 receive(&page);
                 stale.remove(&at);
                 pages.insert(at, page);
-            } else if let Some(end) = work.end() {
-                *failed = Some(end.why());
+            } else if let Some(outcome) = work.outcome() {
+                *failed = Some(outcome.why());
             } else {
                 return in_view.contains(&at);
             }

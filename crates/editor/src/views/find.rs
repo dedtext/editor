@@ -25,7 +25,7 @@ impl FindRuns {
         }
         if let Some((request, work)) = &mut self.replace_all {
             let text = work.take().pop();
-            if text.is_some() || work.end().is_some() {
+            if text.is_some() || work.outcome().is_some() {
                 self.results.replace_all = Some((request.clone(), text));
                 self.replace_all = None;
             }

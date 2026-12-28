@@ -15,8 +15,8 @@ use super::{PACE, ReadRows, Scanned, TableSource};
 use crate::document::{Doc, Text};
 use crate::focus::{Focused, Selection};
 use crate::system::clipboard::{self, Content};
-use crate::system::work::{self, End, Job, Work};
-use crate::system::{Clipping, Outcome};
+use crate::system::work::{self, Job, Outcome, Work};
+use crate::system::{ClipboardResult, Clipping};
 use crate::views::file::{dot, downcast};
 use crate::views::{FileCtx, FileView, Place, PreviewCtx, PreviewState, Spot, Unit, View, Views};
 use crate::window::{Effect, Shared, quantity, thousands};
@@ -213,10 +213,12 @@ impl<S: TableSource> TableView<S> {
     /// Draws the table so that it fills its pane.
     fn draw(&mut self, ui: &mut Ui, shared: &mut Shared, page_keys: bool) {
         self.copy_size = shared.limits.copy_size;
-        let (mut texts, end) = work::poll(&mut self.copying);
-        match (texts.pop(), end) {
+        let (mut texts, outcome) = work::poll(&mut self.copying);
+        match (texts.pop(), outcome) {
             (Some((text, note)), _) => shared.copy(ui.ctx(), Content::Text(text), note),
-            (None, Some(End::Failed(why))) => shared.toasts.push(clipboard::copied(Err(why))),
+            (None, Some(Outcome::Failed(why))) => {
+                shared.toasts.push(clipboard::copied(Err(why)));
+            }
             _ => {}
         }
         let added = self.source.added();
@@ -375,7 +377,7 @@ impl<S: TableSource> Selection for &mut TableView<S> {
     }
 
     /// Copies the selection while the table or the page has the keys, and leaves the copy of the find's box to egui.
-    fn copy(&mut self, clipping: &Clipping) -> Option<Outcome> {
+    fn copy(&mut self, clipping: &Clipping) -> Option<ClipboardResult> {
         let keys = match clipping.focused {
             Focused::Page => true,
             Focused::Widget => self.grid.has_focus(clipping.ctx),
@@ -385,7 +387,7 @@ impl<S: TableSource> Selection for &mut TableView<S> {
             return None;
         }
         self.start_copy(clipping.ctx);
-        Some(Outcome::Handled)
+        Some(ClipboardResult::Handled)
     }
 }
 
@@ -593,7 +595,7 @@ mod tests {
             let mut last = None;
             soon(|| {
                 last = work.take().pop().or(last.take());
-                work.end().is_some()
+                work.outcome().is_some()
             });
             last.unwrap()
         };

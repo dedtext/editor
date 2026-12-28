@@ -34,7 +34,7 @@ use ui::status::git::FileState;
 use crate::document::{Doc, DocId};
 use crate::filetype::Kind;
 use crate::focus::ViewId;
-use crate::system::work::{self, End, Job, Stdin, Work};
+use crate::system::work::{self, Job, Outcome, Stdin, Work};
 use crate::system::{Revision, Seen};
 use crate::window::{
     Choice, Choices, CodePress, Command, Confirmation, Effect, Extension, Root, Subject,
@@ -415,9 +415,9 @@ impl Git {
     /// Takes what the finds of repositories sent, and starts asking git for the state of each new repository.
     fn take_found(&mut self, ctx: &egui::Context) {
         for (folder, work) in &mut self.finding {
-            // The answer may come a frame before the end, so it is taken as soon as it comes.
-            let (found, end) = work::poll(work);
-            if found.is_empty() && end.is_none() {
+            // The answer may come a frame before the outcome, so it is taken as soon as it comes.
+            let (found, outcome) = work::poll(work);
+            if found.is_empty() && outcome.is_none() {
                 continue;
             }
             *work = None;
@@ -698,12 +698,12 @@ impl Git {
     /// Whether a branch switch just finished.
     fn take_switched(&mut self, toasts: &mut ui::Toasts) -> bool {
         let Some(switch) = &mut self.switching else { return false };
-        let (_, Some(end)) = work::poll(&mut switch.work) else { return false };
+        let (_, Some(outcome)) = work::poll(&mut switch.work) else { return false };
         let Some(Switch { name, top, .. }) = self.switching.take() else { return false };
         // A `git status` that started during the switch may still report the old branch.
         let repo = self.repos.get_mut(&top);
-        match end {
-            End::Failed(why) => toasts.push(Err(why)),
+        match outcome {
+            Outcome::Failed(why) => toasts.push(Err(why)),
             _ => {
                 if let Some(repo) = repo {
                     repo.state_query = None;

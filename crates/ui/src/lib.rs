@@ -33,7 +33,6 @@ mod media;
 pub mod menu;
 pub mod modal;
 pub mod multifile;
-mod outcome;
 mod output;
 pub mod overlay;
 pub mod page_find;
@@ -41,6 +40,7 @@ pub mod paper;
 mod pill;
 mod popover;
 mod rendered;
+mod run_state;
 pub mod shortcut;
 pub mod sketch;
 pub mod skip;
@@ -71,12 +71,12 @@ pub use face::{inset, matches};
 pub use image::{Edits, Layer, Orientation, Raster, Scale, image, page as image_page, pinch};
 pub use layout::{inset_column, scrolled};
 pub use media::{Media, media_card};
-pub use outcome::Outcome;
 pub use output::{
     Colors, Drawer, DrawerEvents, drawer, failure, output, output_close, output_selection,
     output_tail, output_text, stale_run,
 };
 pub use rendered::{equation, rendered, unset};
+pub use run_state::RunState;
 pub use specimen::{Specimen, specimen};
 pub use spinner::{loading, spinner};
 pub use split::pane_line;

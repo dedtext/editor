@@ -2,7 +2,7 @@
 
 pub(crate) mod gopls;
 
-use ui::Outcome as Face;
+use ui::RunState;
 
 use crate::features::runner::{
     Failure, Invocation, Results, Runnable, Scan, Target, Tool, braced_end, located,
@@ -48,14 +48,15 @@ pub(crate) fn read(results: &mut Results, line: &str) {
         results.current = Some(name.split('/').next().unwrap_or(name).to_string());
         return;
     }
-    let ended = [("--- PASS: ", Face::Passed), ("--- FAIL: ", Face::Failed)];
-    if let Some((rest, face)) = ended.iter().find_map(|(p, f)| Some((trimmed.strip_prefix(p)?, *f)))
+    let ended = [("--- PASS: ", RunState::Passed), ("--- FAIL: ", RunState::Failed)];
+    if let Some((rest, state)) =
+        ended.iter().find_map(|(p, s)| Some((trimmed.strip_prefix(p)?, *s)))
     {
         let name = rest.split_whitespace().next().unwrap_or_default();
         let top = name.split('/').next().unwrap_or(name);
-        results.ended(top, face);
+        results.ended(top, state);
         // What a passing test logged is not a failure.
-        if face == Face::Passed && !line.starts_with(char::is_whitespace) {
+        if state == RunState::Passed && !line.starts_with(char::is_whitespace) {
             results.failures.retain(|f| f.test.as_deref() != Some(top));
         }
         return;
@@ -110,8 +111,8 @@ FAIL
 /abs/calc/bad_test.go:3:1: wrong signature for TestX
 ";
         let results = read_all(read, output);
-        assert_eq!(results.outcome("TestAdds"), Some(Face::Passed));
-        assert_eq!(results.outcome("TestFails"), Some(Face::Failed));
+        assert_eq!(results.outcome("TestAdds"), Some(RunState::Passed));
+        assert_eq!(results.outcome("TestFails"), Some(RunState::Failed));
         let wrong = "wrong signature for TestX";
         assert_eq!(
             failures(&results),

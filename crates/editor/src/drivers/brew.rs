@@ -4,7 +4,7 @@
 //! of its entry to `brew bundle`.
 
 use crate::features::runner::{Invocation, Results, Runnable, Target, Tool};
-use ui::Outcome as Face;
+use ui::RunState;
 
 /// The calls of a Brewfile that each name one tap or package as their first argument.
 const DIRECTIVES: &[&str] = &[
@@ -178,20 +178,20 @@ pub(crate) fn install_all(name: &str) -> (String, Vec<String>) {
 /// Reads a line of `brew bundle`.
 pub(crate) fn read(results: &mut Results, line: &str) {
     if let Some(name) = line.strip_prefix("Using ") {
-        return results.ended(name, Face::Passed);
+        return results.ended(name, RunState::Passed);
     }
     if let Some((name, _)) =
         line.strip_prefix("Failed to install ").and_then(|r| r.split_once(": "))
     {
-        return results.ended(name, Face::Failed);
+        return results.ended(name, RunState::Failed);
     }
     let Some((verb, rest)) = line.split_once(' ') else { return };
     if !["Installing", "Upgrading", "Tapping"].contains(&verb) {
         return;
     }
     match rest.strip_suffix(" has failed!") {
-        Some(name) => results.ended(name, Face::Failed),
-        None => results.ended(rest, Face::Running),
+        Some(name) => results.ended(name, RunState::Failed),
+        None => results.ended(rest, RunState::Running),
     }
 }
 
@@ -286,8 +286,13 @@ mod tests {
         output.lines().for_each(|line| results.read(line));
         let outcomes =
             ["wget", "jq", "user/tools", "Final Cut Pro", "curl"].map(|n| results.outcome(n));
-        let expected =
-            [Some(Face::Passed), Some(Face::Running), Some(Face::Failed), Some(Face::Failed), None];
+        let expected = [
+            Some(RunState::Passed),
+            Some(RunState::Running),
+            Some(RunState::Failed),
+            Some(RunState::Failed),
+            None,
+        ];
         assert_eq!(outcomes, expected);
     }
 }

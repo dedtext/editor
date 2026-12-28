@@ -89,8 +89,11 @@ fn a_run_joins_stderr_to_stdout_and_says_how_it_ended() {
     runner.start(&ctx, &root, ("Makefile", 4, &[]), None);
     ended(&mut runner);
     let [pass, fail] = &runner.runs[..] else { panic!("{} runs", runner.runs.len()) };
-    assert_eq!((pass.face(), pass.output.as_str(), pass.version), (Face::Passed, "out\nerr", 4));
-    assert_eq!((fail.face(), fail.output.lines().next()), (Face::Failed, Some("before")));
+    assert_eq!(
+        (pass.state(), pass.output.as_str(), pass.version),
+        (RunState::Passed, "out\nerr", 4)
+    );
+    assert_eq!((fail.state(), fail.output.lines().next()), (RunState::Failed, Some("before")));
     assert!(fail.status().starts_with("Failed · "), "{}", fail.status());
     assert!(fail.why.as_ref().is_some_and(|why| why.contains("exited with 2")), "{:?}", fail.why);
 }
@@ -103,7 +106,7 @@ fn a_run_whose_command_cannot_be_built_fails_with_why_and_no_time() {
     runner.start(&ctx, &root, ("main.rs", 1, &[]), None);
     ended(&mut runner);
     let ran = &runner.runs[0];
-    assert_eq!((ran.face(), ran.status()), (Face::Failed, "Failed".to_string()));
+    assert_eq!((ran.state(), ran.status()), (RunState::Failed, "Failed".to_string()));
     assert_eq!(ran.why.as_deref(), Some("The file is not in a Cargo package"));
     assert!(!runner.waiting("main.rs"));
 }

@@ -11,7 +11,7 @@ use super::marker::retitled;
 use egui::{Key, KeyboardShortcut, Modifiers, Response, Ui, UiBuilder};
 use lex::notebook::CellKind;
 use ropey::Rope;
-use ui::Outcome as Face;
+use ui::RunState;
 use ui::code::{Band, CodeEditor, Edits, LineKey, Spine};
 use ui::menu::{Action, MenuItem, item_actions};
 
@@ -319,7 +319,7 @@ pub(crate) fn show(ui: &mut Ui, ctx: CellsCtx) -> Vec<Effect> {
     let section_summary = |k: usize, fold: bool| {
         let code = sections::code_cells(cells, &section_ends, k);
         let marks: Vec<Option<&Mark>> = code.iter().map(|&j| mark(j)).collect();
-        let (outcome, faded, status) = sections::status(&marks);
+        let (state, faded, status) = sections::status(&marks);
         let summary = ui::code::Summary {
             status: status.filter(|_| fold),
             cells: (!code.is_empty()).then_some(code.len()),
@@ -327,7 +327,7 @@ pub(crate) fn show(ui: &mut Ui, ctx: CellsCtx) -> Vec<Effect> {
             faded,
         };
         let key = (!code.is_empty()).then(|| LineKey {
-            outcome: if fold { outcome } else { Face::Ready },
+            state: if fold { state } else { RunState::Ready },
             faded: fold && faded,
             ..LineKey::new(0, "Run Section")
         });
@@ -620,7 +620,7 @@ pub(crate) fn show(ui: &mut Ui, ctx: CellsCtx) -> Vec<Effect> {
                         (part.regions, part.names, part.inlays) =
                             (Arc::default(), Arc::default(), Arc::default());
                     }
-                    let status = state.map(|m| (m.tone(), m.status()));
+                    let status = state.map(|m| (m.shown_state(), m.status()));
                     let [first, last] = [range.start, range.end].map(line);
                     seen = Some(
                         seen.take()

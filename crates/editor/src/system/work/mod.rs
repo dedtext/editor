@@ -45,22 +45,22 @@ pub struct Work<T> {
     items: Receiver<T>,
     shared: Arc<Shared>,
     deadline: Option<Instant>,
-    /// Whether the last `take` found the work ended before draining, so that it got everything sent before the end.
-    ended: bool,
+    /// Whether the last `take` saw the outcome before draining, so that it got everything sent before the outcome.
+    finished: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
-pub enum End {
+pub enum Outcome {
     Done,
     Failed(String),
     TimedOut,
     Cancelled,
 }
 
-impl End {
-    /// Describes a failure by its message and any other end by its name.
+impl Outcome {
+    /// Describes a failure by its message and any other outcome by its name.
     pub fn why(&self) -> String {
-        if let End::Failed(why) = self { why.clone() } else { format!("{self:?}") }
+        if let Outcome::Failed(why) = self { why.clone() } else { format!("{self:?}") }
     }
 }
 
@@ -73,18 +73,18 @@ fn crash(payload: &(dyn Any + Send)) -> String {
     }
 }
 
-/// Drains the values that the work in `slot` sent, and empties `slot` once the work ends, returning how it ended.
-pub fn poll<T: Send + 'static>(slot: &mut Option<Work<T>>) -> (Vec<T>, Option<End>) {
+/// Drains the values that the work in `slot` sent, and empties `slot` once the work ends, returning its outcome.
+pub fn poll<T: Send + 'static>(slot: &mut Option<Work<T>>) -> (Vec<T>, Option<Outcome>) {
     let Some(work) = slot else { return (Vec::new(), None) };
-    let (items, end) = (work.take(), work.end().cloned());
-    if end.is_some() {
+    let (items, outcome) = (work.take(), work.outcome().cloned());
+    if outcome.is_some() {
         *slot = None;
     }
-    (items, end)
+    (items, outcome)
 }
 
 struct Shared {
-    end: OnceLock<End>,
+    outcome: OnceLock<Outcome>,
     cancelled: AtomicBool,
     /// Locked while a process is started.
     groups: Mutex<Vec<Group>>,
@@ -93,9 +93,9 @@ struct Shared {
 }
 
 impl Shared {
-    /// Sets how it ended unless that is set, and then ends its groups on a thread of their own.
-    fn end(&self, end: End, cancel: bool) {
-        if self.end.set(end).is_ok() {
+    /// Sets `outcome` unless one is set, and then ends its groups on a thread of their own.
+    fn finish(&self, outcome: Outcome, cancel: bool) {
+        if self.outcome.set(outcome).is_ok() {
             self.cancelled.store(cancel, Ordering::SeqCst);
             let (groups, grace) = (std::mem::take(&mut *lock(&self.groups)), self.grace);
             if !groups.is_empty() {
@@ -128,7 +128,7 @@ impl<T: Send + 'static> Work<Result<T, String>> {
     /// Drains its results and returns the last, or the error `lost` where it ended without one.
     pub fn result(&mut self, lost: &str) -> Option<Result<T, String>> {
         let sent = self.take().pop();
-        sent.or_else(|| self.end().map(|end| Err(format!("{lost}: {end:?}"))))
+        sent.or_else(|| self.outcome().map(|outcome| Err(format!("{lost}: {outcome:?}"))))
     }
 }
 
@@ -170,42 +170,42 @@ impl<T: Send + 'static> Work<T> {
         body: impl FnOnce(&Job<T>) -> Result<(), String> + Send + 'static,
     ) -> Work<T> {
         let (sender, items) = mpsc::channel();
-        let (end, cancelled, groups) = (OnceLock::new(), AtomicBool::new(false), Mutex::default());
+        let (outcome, cancelled) = (OnceLock::new(), AtomicBool::new(false));
         #[cfg(test)]
         let running = deadline.map(|_| testing::Running::start(waker.ctx()));
         if let Some(deadline) = deadline {
             waker.wake_after(deadline);
         }
-        let waker = Mutex::new(waker);
-        let shared = Arc::new(Shared { end, cancelled, groups, grace, waker });
+        let (groups, waker) = (Mutex::default(), Mutex::new(waker));
+        let shared = Arc::new(Shared { outcome, cancelled, groups, grace, waker });
         let job = Job { sender, shared: shared.clone() };
         let spawned = thread::Builder::new().stack_size(STACK).spawn(move || {
             #[cfg(test)]
             let _running = running;
             let result = catch_unwind(AssertUnwindSafe(|| body(&job)));
-            // The end borrows the panic's payload, because dropping a payload can panic too.
-            let end = match &result {
-                Ok(Ok(())) => End::Done,
-                Ok(Err(why)) => End::Failed(why.clone()),
-                Err(payload) => End::Failed(crash(payload.as_ref())),
+            // The match borrows the panic's payload, because dropping a payload can panic too.
+            let outcome = match &result {
+                Ok(Ok(())) => Outcome::Done,
+                Ok(Err(why)) => Outcome::Failed(why.clone()),
+                Err(payload) => Outcome::Failed(crash(payload.as_ref())),
             };
-            job.shared.end(end, false);
+            job.shared.finish(outcome, false);
             job.shared.wake();
         });
         if let Err(why) = spawned {
-            shared.end(End::Failed(format!("the task did not start: {why}")), false);
+            shared.finish(Outcome::Failed(format!("the task did not start: {why}")), false);
             shared.wake();
         }
-        Work { items, shared, deadline: deadline.map(|d| Instant::now() + d), ended: false }
+        Work { items, shared, deadline: deadline.map(|d| Instant::now() + d), finished: false }
     }
 
     /// Returns the values that it sent since the last call without waiting and cancels the job past its deadline.
     pub fn take(&mut self) -> Vec<T> {
         if self.deadline.is_some_and(|d| Instant::now() >= d) {
-            self.shared.end(End::TimedOut, true);
+            self.shared.finish(Outcome::TimedOut, true);
         }
-        // The job sends before it sets its end, so once the end is seen here every item it sent is in the channel.
-        self.ended = self.shared.end.get().is_some();
+        // The job sends before it sets its outcome, so once that is seen here every item it sent is in the channel.
+        self.finished = self.shared.outcome.get().is_some();
         self.items.try_iter().collect()
     }
 
@@ -220,8 +220,8 @@ impl<T: Send + 'static> Work<T> {
     }
 
     /// Returns how the work ended, or none until a `take` or `cancel` has passed on everything sent before then.
-    pub fn end(&self) -> Option<&End> {
-        self.shared.end.get().filter(|_| self.ended)
+    pub fn outcome(&self) -> Option<&Outcome> {
+        self.shared.outcome.get().filter(|_| self.finished)
     }
 
     /// Sends `SIGINT` to the groups of its processes and lets them go on.
@@ -240,21 +240,21 @@ impl<T: Send + 'static> Work<T> {
     /// Adopts a group as [`Job::adopt`] does while the work goes on.
     #[cfg(unix)]
     pub fn adopt(&self, id: u32) {
-        if self.shared.end.get().is_none() {
+        if self.shared.outcome.get().is_none() {
             self.shared.adopt(id);
         }
     }
 
     /// Stops it, ending its processes' groups.
     pub fn cancel(&mut self) {
-        self.shared.end(End::Cancelled, true);
-        self.ended = true;
+        self.shared.finish(Outcome::Cancelled, true);
+        self.finished = true;
     }
 }
 
 impl<T> Drop for Work<T> {
     fn drop(&mut self) {
-        self.shared.end(End::Cancelled, true);
+        self.shared.finish(Outcome::Cancelled, true);
     }
 }
 
@@ -598,7 +598,7 @@ mod tests {
         let (start, mut items) = (Instant::now(), Vec::new());
         while start.elapsed() < Duration::from_secs(60) {
             items.extend(work.take());
-            if ended && work.end().is_some() || !ended && !items.is_empty() {
+            if ended && work.outcome().is_some() || !ended && !items.is_empty() {
                 return items;
             }
             thread::sleep(Duration::from_millis(5));
@@ -623,7 +623,7 @@ mod tests {
         let group = Group::new(until(&mut work, false)[0]);
         assert!(group.alive());
         until(&mut work, true);
-        assert_eq!(work.end(), Some(&End::TimedOut));
+        assert_eq!(work.outcome(), Some(&Outcome::TimedOut));
         assert!(ends(group));
     }
 
@@ -638,7 +638,7 @@ mod tests {
         // A send that blocked would wait forever on the process that never reads.
         assert!(start.elapsed() < Duration::from_secs(10));
         work.cancel();
-        assert_eq!(work.end(), Some(&End::Cancelled));
+        assert_eq!(work.outcome(), Some(&Outcome::Cancelled));
         assert!(ends(group));
     }
 
@@ -650,7 +650,7 @@ mod tests {
         sender.send(b"42\n".to_vec()).unwrap();
         drop(sender);
         assert_eq!(until(&mut work, true), [42]);
-        assert_eq!(work.end(), Some(&End::Done));
+        assert_eq!(work.outcome(), Some(&Outcome::Done));
     }
 
     #[test]
@@ -661,7 +661,7 @@ mod tests {
         assert_eq!(until(&mut work, false), [1]);
         work.interrupt();
         assert_eq!(until(&mut work, false), [2]);
-        assert_eq!(work.end(), None);
+        assert_eq!(work.outcome(), None);
         work.cancel();
     }
 
@@ -712,8 +712,8 @@ mod tests {
             spawn(job, "editor-no-such-program", &[], Stdin::Closed)?.wait()
         });
         until(&mut work, true);
-        let failure = End::Failed("`editor-no-such-program` is not installed".into());
-        assert_eq!(work.end(), Some(&failure));
+        let failure = Outcome::Failed("`editor-no-such-program` is not installed".into());
+        assert_eq!(work.outcome(), Some(&failure));
     }
 
     #[test]
@@ -721,8 +721,11 @@ mod tests {
     fn a_process_has_no_terminal_to_prompt_on() {
         let mut work = sh(Some(Duration::from_secs(2)), Stdin::Closed, "read line < /dev/tty");
         until(&mut work, true);
-        let end = work.end();
-        assert!(matches!(end, Some(End::Failed(why)) if why.contains("/dev/tty")), "{end:?}");
+        let failure = match work.outcome() {
+            Some(Outcome::Failed(why)) => why,
+            outcome => panic!("{outcome:?}"),
+        };
+        assert!(failure.contains("/dev/tty"), "{failure}");
     }
 
     #[test]
@@ -773,15 +776,15 @@ mod tests {
             job.send(7);
             Ok(())
         });
-        // The frame drains before the job sends and ends, then looks at the end afterwards.
+        // The frame drains before the job sends and ends, then reads the outcome afterwards.
         assert!(work.take().is_empty());
         go.send(()).unwrap();
-        while work.shared.end.get().is_none() {
+        while work.shared.outcome.get().is_none() {
             thread::sleep(Duration::from_millis(1));
         }
-        assert_eq!(work.end(), None);
+        assert_eq!(work.outcome(), None);
         assert_eq!(work.take(), [7]);
-        assert_eq!(work.end(), Some(&End::Done));
+        assert_eq!(work.outcome(), Some(&Outcome::Done));
         assert!(woken.load(Ordering::SeqCst));
     }
 
@@ -806,10 +809,10 @@ mod tests {
             let (ctx, (woken, wakes)) = (context(), mpsc::channel());
             ctx.set_request_repaint_callback(move |_| _ = woken.send(()));
             let mut work = Work::start(&ctx, None, body);
-            // Nothing but the end wakes the frame, because the job has no deadline and sends nothing.
+            // Nothing but the outcome wakes the frame, because the job has no deadline and sends nothing.
             wakes.recv_timeout(Duration::from_secs(30)).unwrap();
             work.take();
-            assert_eq!(work.end(), Some(&End::Failed(why.into())));
+            assert_eq!(work.outcome(), Some(&Outcome::Failed(why.into())));
         }
     }
 
@@ -823,7 +826,8 @@ mod tests {
             panic!("after sending");
         });
         let items = until(&mut work, true);
-        assert_eq!(work.end(), Some(&End::Failed("the task crashed: after sending".into())));
+        let failure = Outcome::Failed("the task crashed: after sending".into());
+        assert_eq!(work.outcome(), Some(&failure));
         assert_eq!(items[1..], [7]);
         assert!(ends(Group::new(libc::pid_t::try_from(items[0]).unwrap())));
     }
@@ -982,7 +986,7 @@ mod tests {
         let (mut work, group) = cmd(script);
         assert!(reaches(&group, 3));
         work.cancel();
-        assert_eq!(work.end(), Some(&End::Cancelled));
+        assert_eq!(work.outcome(), Some(&Outcome::Cancelled));
         assert!(ends(group));
     }
 
@@ -993,7 +997,8 @@ mod tests {
         work.interrupt();
         assert!(ends(group));
         until(&mut work, true);
-        assert!(matches!(work.end(), Some(End::Failed(_))), "{:?}", work.end());
+        let outcome = work.outcome();
+        assert!(matches!(outcome, Some(Outcome::Failed(_))), "{outcome:?}");
     }
 
     #[test]

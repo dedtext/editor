@@ -367,8 +367,8 @@ impl Palette {
         };
         let modes = [(Mode::Command, "Run a command"), (Mode::GoTo, unit.placeholder())];
         let placeholder = ("Go to file", &modes[..]);
-        let outcome = ui::input::palette(ui, &mut self.open, &mut self.query, placeholder, choose);
-        let picked = outcome.picked;
+        let response = ui::input::palette(ui, &mut self.open, &mut self.query, placeholder, choose);
+        let picked = response.picked;
         // A pick indexes the choices of the query as this frame's keys left it.
         let query = self.query.clone();
         if let Some(place) = query.strip_prefix(':') {
@@ -418,7 +418,7 @@ impl Palette {
             }
             let path = path.map(FilePath::from);
             // A pick with the primary modifier (⌘ or Ctrl) opens the file in the other pane.
-            match outcome.modified {
+            match response.modified {
                 true => path.map(|path| Effect::OpenOtherPane { path, at: None }),
                 false => path.map(|path| Effect::Open { path, pinned: true }),
             }
@@ -464,8 +464,8 @@ impl Palette {
             (choices, Some(tally))
         };
         let placeholder = ("Select a branch", &[][..]);
-        let outcome = ui::input::palette(ui, &mut self.open, &mut self.query, placeholder, choose);
-        let picked = outcome.picked.and_then(|k| offered.borrow().get(k).cloned());
+        let response = ui::input::palette(ui, &mut self.open, &mut self.query, placeholder, choose);
+        let picked = response.picked.and_then(|k| offered.borrow().get(k).cloned());
         picked.map(Effect::Switch)
     }
 

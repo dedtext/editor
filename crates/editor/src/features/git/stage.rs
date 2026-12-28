@@ -95,9 +95,8 @@ impl Git {
     /// Starts the next change to the index once the one before has ended, and asks git for its state again.
     pub(super) fn take_staged(&mut self, window: &mut Window) {
         if let Some((top, work)) = &mut self.stagings.running {
-            let (_, end) = work::poll(work);
-            let Some(end) = end else { return };
-            if let work::End::Failed(why) = end {
+            let (_, Some(outcome)) = work::poll(work) else { return };
+            if let work::Outcome::Failed(why) = outcome {
                 window.shared.toasts.push(Err(why));
             }
             if let Some(repo) = self.repos.get_mut(top) {

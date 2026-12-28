@@ -280,8 +280,8 @@ fn a_menu_key_clicked_in_one_window_does_not_place_the_menu_of_another() {
 fn a_tool_switch_under_the_band_draws_as_the_view_switch_on_the_band_does() {
     let screen = Screen::new(WINDOW);
     let t = drawn_theme(&screen.ctx);
-    let faces = [(icon::CODE, "Code"), (icon::TABLE, "Table")];
-    let keys: Vec<_> = (faces.iter().enumerate())
+    let segments = [(icon::CODE, "Code"), (icon::TABLE, "Table")];
+    let keys: Vec<_> = (segments.iter().enumerate())
         .map(|(k, &(glyph, note))| button::GroupKey {
             glyph,
             note,
@@ -297,7 +297,7 @@ fn a_tool_switch_under_the_band_draws_as_the_view_switch_on_the_band_does() {
             &labeled_tabs(&["a.py"]),
             band::Over::Code,
             |_| {},
-            |ui| _ = button::segmented_with_names(ui, "v", &mut 0, &faces, false),
+            |ui| _ = button::segmented_with_names(ui, "v", &mut 0, &segments, false),
         );
         band::band_row(ui, "a.py", 0.0, band::Over::Code, |ui| {
             _ = button::tool_switch(ui, "t", &keys);
@@ -312,7 +312,7 @@ fn a_tool_switch_under_the_band_draws_as_the_view_switch_on_the_band_does() {
 }
 
 #[test]
-fn a_segmented_controls_chosen_face_is_a_key_as_tall_as_the_track_with_a_hairline_of_its_own() {
+fn a_segmented_controls_chosen_segment_is_a_key_as_tall_as_the_track_with_a_hairline_of_its_own() {
     let screen = Screen::new(WINDOW);
     let t = drawn_theme(&screen.ctx);
     let shot = screen.draw(Vec::new(), |ui| {
@@ -418,11 +418,11 @@ fn status_words_take_a_face_only_under_the_pointer() {
 #[test]
 fn a_segmented_control_sets_each_name_after_its_glyph_only_where_it_shows_names() {
     let screen = Screen::new(WINDOW);
-    let faces = [(icon::CODE, "Code"), (icon::TABLE, "Table")];
+    let segments = [(icon::CODE, "Code"), (icon::TABLE, "Table")];
     let mut widths = Vec::new();
     for with_names in [true, false] {
         let shot = screen.draw(Vec::new(), |ui| {
-            let track = button::segmented_with_names(ui, "v", &mut 0, &faces, with_names);
+            let track = button::segmented_with_names(ui, "v", &mut 0, &segments, with_names);
             widths.push(track.rect.width());
         });
         assert_eq!(shot.count(icon::TABLE), 1);

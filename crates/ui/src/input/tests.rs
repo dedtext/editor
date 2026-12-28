@@ -359,12 +359,12 @@ fn a_palette_highlights_the_row_that_a_moving_pointer_or_the_keys_last_rested_on
         let choice = |name: &str| input::Choice { name: name.into(), ..Default::default() };
         (vec![choice("one"), choice("two"), choice("three")], None)
     };
-    let outcome = std::cell::Cell::new(input::Outcome::default());
+    let response = std::cell::Cell::new(input::PaletteResponse::default());
     let mut frame = |events: Vec<Event>| {
         let shot = screen.draw(events, |ui| {
-            outcome.set(input::palette(ui, &mut open, &mut query, ("Pick", &[]), choose));
+            response.set(input::palette(ui, &mut open, &mut query, ("Pick", &[]), choose));
         });
-        (shot, outcome.get().highlighted)
+        (shot, response.get().highlighted)
     };
     frame(Vec::new());
     let (shot, highlighted) = frame(Vec::new());
@@ -383,11 +383,11 @@ fn a_palette_under_another_shows_its_parent_and_goes_back_to_it() {
     let choose =
         |_: &str| (vec![input::Choice { name: "Raised".into(), ..Default::default() }], None);
     let mut frame = |events: Vec<Event>, query: &mut String| {
-        let mut outcome = input::Outcome::default();
+        let mut response = input::PaletteResponse::default();
         let shot = screen.draw(events, |ui| {
-            outcome = input::palette_under(ui, (&mut open, query), "Typehints", "Pick", choose);
+            response = input::palette_under(ui, (&mut open, query), "Typehints", "Pick", choose);
         });
-        (shot, outcome)
+        (shot, response)
     };
     frame(Vec::new(), &mut query);
     let (shot, _) = frame(Vec::new(), &mut query);
@@ -395,13 +395,13 @@ fn a_palette_under_another_shows_its_parent_and_goes_back_to_it() {
     let t = crate::Theme::dark();
     assert_eq!(shot.find("Typehints ›").color, t.muted);
     assert_eq!(shot.find("Pick").color, t.subtle);
-    let (_, outcome) = frame(vec![press(Key::Escape)], &mut query);
-    assert!(outcome.back);
-    let (_, outcome) = frame(vec![press(Key::Backspace)], &mut query);
-    assert!(outcome.back);
+    let (_, response) = frame(vec![press(Key::Escape)], &mut query);
+    assert!(response.back);
+    let (_, response) = frame(vec![press(Key::Backspace)], &mut query);
+    assert!(response.back);
     query.push('r');
-    let (_, outcome) = frame(vec![press(Key::Backspace)], &mut query);
-    assert!(!outcome.back, "a backspace that erases a char goes back");
+    let (_, response) = frame(vec![press(Key::Backspace)], &mut query);
+    assert!(!response.back, "a backspace that erases a char goes back");
     assert!(open);
 }
 

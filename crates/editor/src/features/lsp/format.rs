@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 use crate::document::{Doc, DocId, Text, doc};
 use crate::features::lsp::{LanguageServers, Replacement};
 use crate::filetype::{Formatter, FormatterSpec, Formatting, Kind};
-use crate::system::work::{self, End, Stdin, Work};
+use crate::system::work::{self, Outcome, Stdin, Work};
 use crate::window::{InContext, Scope, Settings, Window};
 use crate::workspace::{folders, paths};
 
@@ -74,14 +74,14 @@ impl LanguageServers {
                 (Progress::Server(_), Some(_)) => None,
                 (Progress::Command(version, work, name), Some(_)) => {
                     let (version, name) = (*version, *name);
-                    match (work.take().pop(), work.end()) {
+                    match (work.take().pop(), work.outcome()) {
                         (Some(text), _) => Some(Ok(Some((version, text)))),
                         (None, None) => None,
-                        (None, Some(End::TimedOut)) => {
+                        (None, Some(Outcome::TimedOut)) => {
                             Some(Err(format!("`{name}` took over {limit:?}")))
                         }
-                        (None, Some(End::Failed(why))) => Some(Err(why.clone())),
-                        (None, Some(end)) => Some(Err(format!("`{name}` ended: {end:?}"))),
+                        (None, Some(Outcome::Failed(why))) => Some(Err(why.clone())),
+                        (None, Some(outcome)) => Some(Err(format!("`{name}` ended: {outcome:?}"))),
                     }
                 }
             };

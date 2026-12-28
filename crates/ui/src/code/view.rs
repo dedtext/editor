@@ -1524,7 +1524,7 @@ pub(super) fn view(
     for BandEnd { band: k, row, bottom, reach } in band_ends {
         let (mut badge, mut right) = (Vec::new(), pos2(rect.right() - t.gap, row.center().y));
         let mut covered = Rect::NOTHING;
-        if let Some((outcome, words)) = &editor.bands[k].status {
+        if let Some((state, words)) = &editor.bands[k].status {
             // A count in brackets that starts the words, such as `[7]` or `[*]`, is in the code's face, and so is a
             // time after it.
             let count_end = words.starts_with('[').then(|| words.find(']')).flatten();
@@ -1537,7 +1537,7 @@ pub(super) fn view(
             let words = words.into_iter().filter(|(text, _)| !text.is_empty());
             let faded = editor.bands[k].faded;
             for (at, galley, color, text) in
-                crate::outcome::status(ui, &mut right, (*outcome, faded), words)
+                crate::run_state::status(ui, &mut right, (*state, faded), words)
             {
                 covered = covered.union(at);
                 badge.push(crate::glyph::glyph_shape(ui, text, at.min, galley, color));

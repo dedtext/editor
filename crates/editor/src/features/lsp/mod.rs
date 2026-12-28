@@ -29,7 +29,7 @@ use ui::code::{FootPart, Meaning, Severity};
 use crate::document::marks::{Semantic, ServerRunnable};
 use crate::document::{Config, doc};
 use crate::filetype::{self, Kind};
-use crate::system::work::{self, End, Job, Stdin, Work};
+use crate::system::work::{self, Job, Outcome, Stdin, Work};
 use crate::system::{Limits, caches};
 use crate::workspace::FilePath;
 use crate::workspace::folders::ServerId;
@@ -552,8 +552,8 @@ impl Server {
             self.send(Vec::new());
         }
         let Limits { background, unresponsive, .. } = self.limits;
-        let why = match self.work.end() {
-            Some(End::Failed(why)) => why.clone(),
+        let why = match self.work.outcome() {
+            Some(Outcome::Failed(why)) => why.clone(),
             Some(_) => "it exited".to_string(),
             None if self.full.is_some_and(|t| t.elapsed() > background) => {
                 format!("it did not read its input for {background:?}")

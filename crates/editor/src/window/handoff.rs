@@ -174,8 +174,8 @@ impl Root {
     /// Closes the tabs that other windows took, and sends untaken tabs to a new window.
     pub(crate) fn poll_outgoing_tabs(&mut self, ctx: &egui::Context) {
         for mut outgoing in std::mem::take(&mut self.handoffs.outgoing) {
-            let (taken, end) = work::poll(&mut outgoing.work);
-            match (taken.first(), end) {
+            let (taken, outcome) = work::poll(&mut outgoing.work);
+            match (taken.first(), outcome) {
                 (Some(true), _) if outgoing.handoff.terminal.is_some() => {}
                 (Some(true), _) => self.close_moved(outgoing.view, outgoing.version),
                 (Some(false), _) if !outgoing.started => {
@@ -189,8 +189,8 @@ impl Root {
                     self.could_not_move(&outgoing.label, "The new window did not start");
                     self.keep(&outgoing);
                 }
-                (None, Some(end)) => {
-                    self.could_not_move(&outgoing.label, &end.why());
+                (None, Some(outcome)) => {
+                    self.could_not_move(&outgoing.label, &outcome.why());
                     self.keep(&outgoing);
                 }
                 (None, None) => self.handoffs.outgoing.push(outgoing),
@@ -318,13 +318,13 @@ impl Root {
     /// Opens each incoming text once read, and answers its window.
     pub(crate) fn poll_incoming_tabs(&mut self, ctx: &egui::Context) {
         for mut incoming in std::mem::take(&mut self.handoffs.incoming) {
-            let (docs, end) = work::poll(&mut incoming.work);
-            match (docs.into_iter().next(), end) {
+            let (docs, outcome) = work::poll(&mut incoming.work);
+            match (docs.into_iter().next(), outcome) {
                 (Some(doc), _) => {
                     self.place(ctx, incoming.pane, incoming.selection, doc);
                     incoming.reply.accept();
                 }
-                (None, Some(end)) => incoming.reply.refuse(&end.why()),
+                (None, Some(outcome)) => incoming.reply.refuse(&outcome.why()),
                 (None, None) => self.handoffs.incoming.push(incoming),
             }
         }

@@ -11,7 +11,7 @@ use ui::code::{FootPart, Inlay};
 use crate::features::lsp::ServerDiagnostic;
 use crate::features::lsp::dialect::{Dialect, Tier};
 use crate::features::lsp::lambdas::{Lambdas, enclosed};
-use crate::filetype::context::{Candidate, Context, Found, Launch, Other, Uses, folders_below};
+use crate::filetype::context::{Candidate, Context, Contexts, Launch, Other, Uses, folders_below};
 use crate::workspace::FilePath;
 use crate::workspace::project::Ancestors;
 
@@ -230,7 +230,7 @@ pub(crate) static BUILD: Context = Context {
 /// - the `CompilationDatabase` of a `.clangd`
 /// - a `compile_commands.json`, or the one that it links to
 /// - a `compile_commands.json` in its `build` folder
-fn find(folder: &Path, dir: &Path) -> Found {
+fn find(folder: &Path, dir: &Path) -> Contexts {
     // A database that links to another, as the top's often does, is the same build as its target.
     let has_database =
         |dir: &Path| dir.join(DATABASE).is_file() && !dir.join(DATABASE).is_symlink();
@@ -245,21 +245,23 @@ fn find(folder: &Path, dir: &Path) -> Found {
         candidates.iter().position(same)
     };
     let mut above = dir.ancestors().take_while(|above| above.starts_with(folder));
-    let found = above.find_map(|above| match configured(above) {
+    let nearest = above.find_map(|above| match configured(above) {
         Some(build) => Some((build, Some(".clangd"))),
         None => [above.to_path_buf(), above.join("build")]
             .into_iter()
             .find(|build| build.join(DATABASE).is_file())
             .map(|build| (build, None)),
     });
-    let Some((build, by)) = found else { return Found { candidates, implied: None, by: None } };
+    let Some((build, by)) = nearest else {
+        return Contexts { candidates, implied: None, by: None };
+    };
     // A database that the search did not reach, such as one deeper down or outside the folder, is still clangd's.
     let implied = place(&build).or_else(|| {
         let database = dunce::canonicalize(build.join(DATABASE)).ok()?;
         candidates.push(candidate(folder, database.parent()?)?);
         Some(candidates.len() - 1)
     });
-    Found { candidates, implied, by: by.map(String::from) }
+    Contexts { candidates, implied, by: by.map(String::from) }
 }
 
 /// Reads the `CompilationDatabase` of the `.clangd` in `dir`.
@@ -373,8 +375,8 @@ mod tests {
 
     #[cfg(unix)]
     fn implied(root: &Path) -> (Option<String>, Option<String>) {
-        let found = find(root, &root.join("src"));
-        (found.implied.map(|at| found.candidates[at].name.clone()), found.by)
+        let builds = find(root, &root.join("src"));
+        (builds.implied.map(|at| builds.candidates[at].name.clone()), builds.by)
     }
 
     #[cfg(unix)]
@@ -396,8 +398,8 @@ mod tests {
         std::os::unix::fs::symlink(database, root.join("compile_commands.json")).unwrap();
         assert_eq!(implied(&root), (Some("out/release".into()), None));
         let root = folder("c-missed", &[("cmake-build-debug/compile_commands.json", "[]")]);
-        let found = find(&root, &root.join("src"));
-        assert_eq!((found.candidates.len(), found.implied), (1, None));
+        let builds = find(&root, &root.join("src"));
+        assert_eq!((builds.candidates.len(), builds.implied), (1, None));
     }
 
     #[test]

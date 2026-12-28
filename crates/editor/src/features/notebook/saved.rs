@@ -19,7 +19,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 use serde_json::{Map, Value, json};
-use ui::Outcome as Face;
+use ui::RunState;
 
 use super::kernel::{Failure, PathStamp, Variable};
 use super::session::{Execution, Part};
@@ -35,7 +35,7 @@ pub(crate) struct Record {
     /// The hash of the code that ran.
     pub(crate) ran: Option<u64>,
     pub(crate) elapsed: Option<Duration>,
-    pub(crate) face: Face,
+    pub(crate) state: RunState,
     pub(crate) parts: Vec<Part>,
     /// The files that it read.
     pub(crate) files: Vec<PathStamp>,
@@ -178,7 +178,7 @@ fn read(index: usize, cell: &mut Value) -> Option<Record> {
     let ran = ded["ran"].as_str().and_then(|hex| u64::from_str_radix(hex, 16).ok());
     let elapsed = ded["elapsed"].as_f64().and_then(|s| Duration::try_from_secs_f64(s).ok());
     let line = ded["line"].as_u64().map(|n| n as usize);
-    let mut face = Face::Passed;
+    let mut state = RunState::Passed;
     let stamp = |found: &Value| {
         let path = found[0].as_str()?.to_string();
         Some(PathStamp { path, size: found[1].as_u64()?, modified: found[2].as_u64()? })
@@ -196,7 +196,8 @@ fn read(index: usize, cell: &mut Value) -> Option<Record> {
             "error" => {
                 let text = |key: &str| output[key].as_str().unwrap_or_default().to_string();
                 let (ename, evalue) = (text("ename"), text("evalue"));
-                face = if ename == "KeyboardInterrupt" { Face::Stopped } else { Face::Failed };
+                state =
+                    if ename == "KeyboardInterrupt" { RunState::Stopped } else { RunState::Failed };
                 let traceback = output["traceback"].as_array().into_iter().flatten();
                 let traceback: Vec<&str> = traceback.filter_map(Value::as_str).collect();
                 let message = format!("{ename}: {evalue}");
@@ -209,7 +210,7 @@ fn read(index: usize, cell: &mut Value) -> Option<Record> {
     };
     let outputs = cell.get_mut("outputs").and_then(Value::as_array_mut).map(std::mem::take);
     let parts = outputs.unwrap_or_default().into_iter().filter_map(part).collect();
-    Some(Record { index, count, ran, elapsed, face, parts, files })
+    Some(Record { index, count, ran, elapsed, state, parts, files })
 }
 
 /// The executions that the notebook `json` saved in its cells.

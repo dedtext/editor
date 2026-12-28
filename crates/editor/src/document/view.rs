@@ -4,7 +4,7 @@ use crate::document::Doc;
 use crate::document::doc::{line, start};
 use crate::focus::{Focused, Selection, TextRanges, ViewId};
 use crate::system::clipboard::Content;
-use crate::system::{Clipping, Outcome};
+use crate::system::{ClipboardResult, Clipping};
 use crate::window::quantity;
 
 /// The state of one view of a text apart from its [`Doc`].
@@ -144,13 +144,13 @@ impl Selection for Text<'_> {
     }
 
     /// Copies the selected text while the page has the keys, and leaves the copy of a focused widget to egui.
-    fn copy(&mut self, clipping: &Clipping) -> Option<Outcome> {
+    fn copy(&mut self, clipping: &Clipping) -> Option<ClipboardResult> {
         let (anchor, head) = self.view.selection;
         let (low, high) = (anchor.min(head), anchor.max(head));
         if clipping.focused != Focused::Page || low == high {
             return None;
         }
         let text = String::from(self.doc.text().slice(low..high));
-        Some(Outcome::Copied { content: Content::Text(text), note: None })
+        Some(ClipboardResult::Copied { content: Content::Text(text), note: None })
     }
 }

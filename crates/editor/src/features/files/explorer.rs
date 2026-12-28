@@ -15,8 +15,8 @@ use crate::document::workspace::{Change, WorkspaceHistory};
 use crate::features::files::tree::FileTree;
 use crate::focus::{Selection, ViewId, unfocus_widgets};
 use crate::system::clipboard::Content;
-use crate::system::work::{self, End, Stdin, Work};
-use crate::system::{Clipboard, Clipping, Outcome, desktop};
+use crate::system::work::{self, Outcome, Stdin, Work};
+use crate::system::{Clipboard, ClipboardResult, Clipping, desktop};
 use crate::window::{
     Choices, Command, Confirmation, Effect, Modal, Subject, SubjectKey, Tab, Tabs, Window, about,
     thousands,
@@ -204,9 +204,9 @@ impl Explorer {
     /// Keeps the paths that a row's Cut or Copy on `on` acts on.
     ///
     /// Their full paths go on the clipboard as text. A cut says nothing. A row of one of `folders` keeps nothing.
-    pub(crate) fn clip(&mut self, folders: &[PathBuf], on: &str, cut: bool) -> Outcome {
+    pub(crate) fn clip(&mut self, folders: &[PathBuf], on: &str, cut: bool) -> ClipboardResult {
         if !clippable(folders, on) {
-            return Outcome::Handled;
+            return ClipboardResult::Handled;
         }
         let paths = self.targets(on);
         let note = match paths.as_slice() {
@@ -218,7 +218,7 @@ impl Explorer {
         self.clipboard = Some(TreeClip { paths: paths.clone(), cut, text: text.clone() });
         // Only a copy puts the files, which a paste takes as copies.
         let content = if cut { Content::Text(text) } else { Content::Files(text, paths) };
-        Outcome::Copied { content, note: (!cut).then_some(note) }
+        ClipboardResult::Copied { content, note: (!cut).then_some(note) }
     }
 
     /// Whether a paste into `on` has something to paste.
@@ -984,9 +984,9 @@ impl Explorer {
         }
         for (mut work, moves, op, mut trashed) in std::mem::take(&mut self.running) {
             trashed.extend(work.take());
-            match work.end() {
+            match work.outcome() {
                 None => self.running.push((work, moves, op, trashed)),
-                Some(End::Done) if op == Op::Copy => {
+                Some(Outcome::Done) if op == Op::Copy => {
                     let copies = moves.iter().filter_map(|(_, to)| to.clone());
                     let back = copies
                         .clone()
@@ -995,7 +995,7 @@ impl Explorer {
                     self.selection = copies.collect();
                     ctx.refresh();
                 }
-                Some(End::Done) => {
+                Some(Outcome::Done) => {
                     record_op(&mut ctx.window.workspace, op, &moves, trashed);
                     if op == Op::TrashDropped {
                         let paths: Vec<PathBuf> =
@@ -1009,8 +1009,9 @@ impl Explorer {
                         ctx.window.shared.toasts.push(Ok(format!("Moved {what} to the Trash")));
                     }
                 }
-                Some(end) => {
-                    ctx.window.shared.toasts.push(Err(format!("{}\n{}", op.failure(), end.why())));
+                Some(outcome) => {
+                    let failure = format!("{}\n{}", op.failure(), outcome.why());
+                    ctx.window.shared.toasts.push(Err(failure));
                     ctx.refresh();
                 }
             }
@@ -1179,12 +1180,12 @@ impl Selection for (&mut Explorer, ExplorerCtx<'_>) {
         Some(self.0.selection.iter().map(String::as_str).collect())
     }
 
-    fn copy(&mut self, _: &Clipping) -> Option<Outcome> {
+    fn copy(&mut self, _: &Clipping) -> Option<ClipboardResult> {
         let on = self.0.selection.first()?.clone();
         Some(self.0.clip(&self.1.window.folders, &on, false))
     }
 
-    fn cut(&mut self, _: &Clipping) -> Option<Outcome> {
+    fn cut(&mut self, _: &Clipping) -> Option<ClipboardResult> {
         let on = self.0.selection.first()?.clone();
         Some(self.0.clip(&self.1.window.folders, &on, true))
     }
@@ -1192,7 +1193,7 @@ impl Selection for (&mut Explorer, ExplorerCtx<'_>) {
     /// Handles a paste of files that the tree or Finder copied.
     ///
     /// Finder puts the names of the files that it copied on the clipboard as text.
-    fn paste(&mut self, _: &Clipping, text: Option<&str>) -> Option<Outcome> {
+    fn paste(&mut self, _: &Clipping, text: Option<&str>) -> Option<ClipboardResult> {
         let ((explorer, files), text) = (self, text?);
         let ours = explorer.clipboard.as_ref().is_some_and(|c| c.text == text);
         let clipboard = &files.window.shared.platform.clipboard;
@@ -1203,6 +1204,6 @@ impl Selection for (&mut Explorer, ExplorerCtx<'_>) {
         if explorer.pastes(clipboard, &on) {
             explorer.paste(files, &on);
         }
-        Some(Outcome::Handled)
+        Some(ClipboardResult::Handled)
     }
 }

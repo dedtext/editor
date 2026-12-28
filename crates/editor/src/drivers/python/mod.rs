@@ -9,7 +9,7 @@ pub(crate) mod ty;
 use std::path::Path;
 
 use lex::{Fences, Lang, LineState};
-use ui::Outcome as Face;
+use ui::RunState;
 
 use crate::features::runner::{
     Invocation, Results, Runnable, Scan, Target, Tool, indent, indented_end, located,
@@ -123,15 +123,15 @@ fn main_guard(line: &str) -> bool {
 pub(crate) fn read(results: &mut Results, line: &str) {
     let mut words = line.split_whitespace();
     let (node, word) = (words.next().unwrap_or_default(), words.next().unwrap_or_default());
-    let face = match word {
-        "PASSED" | "XFAIL" | "XPASS" => Some(Face::Passed),
-        "FAILED" | "ERROR" => Some(Face::Failed),
+    let state = match word {
+        "PASSED" | "XFAIL" | "XPASS" => Some(RunState::Passed),
+        "FAILED" | "ERROR" => Some(RunState::Failed),
         _ => None,
     };
-    if let (Some(face), Some((_, name))) = (face, node.split_once("::")) {
+    if let (Some(state), Some((_, name))) = (state, node.split_once("::")) {
         // A parametrized case, such as `test_adds[2-3]`, counts toward its function.
         let name = name.split_once('[').map_or(name, |(name, _)| name);
-        return results.ended(name, face);
+        return results.ended(name, state);
     }
     let trimmed = line.trim();
     if trimmed.starts_with("___") && trimmed.ends_with("___") {
@@ -294,10 +294,10 @@ FAILED test_math.py::test_fails - assert (1 + 1) == 3
 ";
         let results = read_all(read, output);
         let outcome = |name: &str| results.outcome(name);
-        assert_eq!(outcome("test_adds"), Some(Face::Passed));
-        assert_eq!(outcome("test_fails"), Some(Face::Failed));
-        assert_eq!(outcome("test_cases"), Some(Face::Passed));
-        assert_eq!(outcome("TestMath"), Some(Face::Passed));
+        assert_eq!(outcome("test_adds"), Some(RunState::Passed));
+        assert_eq!(outcome("test_fails"), Some(RunState::Failed));
+        assert_eq!(outcome("test_cases"), Some(RunState::Passed));
+        assert_eq!(outcome("TestMath"), Some(RunState::Passed));
         assert_eq!(outcome("test_add"), None);
         assert_eq!(failures(&results), [("test_math.py", 6, "assert (1 + 1) == 3")]);
     }

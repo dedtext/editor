@@ -32,7 +32,7 @@ pub(crate) mod storage;
 pub(crate) mod trash;
 pub(crate) mod work;
 
-pub(crate) use clipboard::{Clipboard, Clipping, Outcome, Pixels};
+pub(crate) use clipboard::{Clipboard, ClipboardResult, Clipping, Pixels};
 pub(crate) use limits::Limits;
 pub(crate) use restart::Executable;
 pub(crate) use revision::{Revision, Seen};

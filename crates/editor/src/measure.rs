@@ -2354,7 +2354,7 @@ fn search_job(case: &str, root: &std::path::Path) {
             let mut work =
                 work::Work::start(&ctx, None, move |job| search(&corpus, &query, "", job));
             let mut files = 0;
-            while work.end().is_none() {
+            while work.outcome().is_none() {
                 files += work.take().iter().map(Vec::len).sum::<usize>();
                 std::thread::sleep(Duration::from_millis(1));
             }

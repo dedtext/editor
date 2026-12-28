@@ -29,7 +29,7 @@ use serde_json::{Value, json};
 use crate::document::Doc;
 use crate::document::doc::Stamp;
 use crate::system::storage::hash;
-use crate::system::work::{self, End, Work};
+use crate::system::work::{self, Outcome, Work};
 use crate::workspace::FilePath;
 use crate::workspace::paths::untitled;
 
@@ -227,10 +227,10 @@ impl Backups {
         // A job sends once and then ends, or fails without sending.
         let (at, restored) =
             self.restoring.iter_mut().enumerate().find_map(|(at, (_, work))| {
-                let restored = match (work.take().pop(), work.end()) {
+                let restored = match (work.take().pop(), work.outcome()) {
                     (Some(restored), _) => Ok(restored),
                     (None, None) => return None,
-                    (None, Some(end)) => Err(end.why()),
+                    (None, Some(outcome)) => Err(outcome.why()),
                 };
                 Some((at, restored))
             })?;
@@ -285,8 +285,9 @@ impl Backups {
         let now = ctx.input(|i| i.time);
         let mut failed = Vec::new();
         for (path, backup) in &mut self.files {
-            if let Some(end) = work::poll(&mut backup.job).1.filter(|end| *end != End::Done) {
-                failed.push(format!("Could not back up\n`{path}`: {}", end.why()));
+            let (_, outcome) = work::poll(&mut backup.job);
+            if let Some(outcome) = outcome.filter(|outcome| *outcome != Outcome::Done) {
+                failed.push(format!("Could not back up\n`{path}`: {}", outcome.why()));
             }
         }
         let mut open = HashSet::new();
@@ -343,7 +344,7 @@ impl Backups {
         let until = std::time::Instant::now() + wait;
         for backup in self.files.values_mut() {
             let Some(mut work) = backup.job.take() else { continue };
-            while work.end().is_none() && std::time::Instant::now() < until {
+            while work.outcome().is_none() && std::time::Instant::now() < until {
                 work.take();
                 std::thread::sleep(Duration::from_millis(1));
             }

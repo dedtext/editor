@@ -478,7 +478,7 @@ impl FileView for Pdf {
     /// Learns whether the file is writable, and takes the end of a save.
     fn settle(&mut self, _: &egui::Context, _: &mut Shared) -> Option<Result<Stamp, String>> {
         if let Writes::Reading(work) = &mut self.writes {
-            let ended = work.take().pop().or_else(|| Some(Err(format!("{:?}", work.end()?))));
+            let ended = work.take().pop().or_else(|| Some(Err(format!("{:?}", work.outcome()?))));
             match ended {
                 Some(Ok(())) => self.writes = Writes::Yes,
                 Some(Err(why)) => self.writes = Writes::No(why),

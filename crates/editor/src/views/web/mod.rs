@@ -393,7 +393,7 @@ impl Page {
         links.into_iter().for_each(|link| ui.ctx().open_url(egui::OpenUrl::new_tab(link)));
         lock(&self.site.reads).retain_mut(|read| {
             read.take();
-            read.end().is_none()
+            read.outcome().is_none()
         });
     }
 }

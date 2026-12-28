@@ -16,7 +16,7 @@ fn a_saved_image_output_is_shown_in_place_of_its_text_and_written_back_as_it_was
     });
     let saved = saved::read_notebook(&ipynb(json!([cell])));
     let parts = saved.records[0].parts.clone();
-    let execution = session::Execution::restored((3, 0, 0), (Face::Passed, None), parts);
+    let execution = session::Execution::restored((3, 0, 0), (RunState::Passed, None), parts);
     assert!(execution.output.text.is_empty(), "{:?}", execution.output.text);
     let Some(Rich::Image(image)) = execution.output.rich.first() else { panic!("an image") };
     assert_eq!((image.source)(), "data:image/png;base64,iVBORw0KGgo=");

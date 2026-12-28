@@ -157,8 +157,8 @@ pub fn row_rect(ui: &Ui, rect: Rect, row: usize) -> Rect {
 pub struct Timer<'a> {
     /// The row that the timer has to itself among the rows drawn.
     pub row: usize,
-    pub outcome: crate::outcome::Outcome,
-    /// Whether the glyph of an ended command's outcome shows.
+    pub state: crate::run_state::RunState,
+    /// Whether the glyph of an ended command's state shows.
     pub glyph: bool,
     /// Whether an hourglass takes the place of the spinner, because the command waits for a person or runs long.
     pub waits: bool,
@@ -213,9 +213,9 @@ fn timer_parts<'a>(
     ];
     let words: Vec<_> = words.into_iter().filter(|(text, _)| !text.is_empty()).collect();
     let count = words.len();
-    let mut parts = crate::outcome::status(ui, &mut right, (timer.outcome, false), words);
+    let mut parts = crate::run_state::status(ui, &mut right, (timer.state, false), words);
     // The glyph is the last part, after the words.
-    if !timer.glyph && timer.outcome != crate::outcome::Outcome::Running {
+    if !timer.glyph && timer.state != crate::run_state::RunState::Running {
         parts.truncate(count);
     }
     let covered = parts.iter().fold(Rect::NOTHING, |covered, (at, ..)| covered.union(*at));
@@ -671,7 +671,7 @@ mod tests {
         let t = theme::Theme::dark();
         let timer = |row| Timer {
             row,
-            outcome: crate::outcome::Outcome::Running,
+            state: crate::run_state::RunState::Running,
             glyph: true,
             waits: false,
             lead: "",
@@ -697,7 +697,7 @@ mod tests {
     fn an_ended_timer_hides_its_glyph_and_keeps_its_words() {
         let timer = |glyph| Timer {
             row: 0,
-            outcome: crate::outcome::Outcome::Failed,
+            state: crate::run_state::RunState::Failed,
             glyph,
             waits: false,
             lead: "exit 2 · ",

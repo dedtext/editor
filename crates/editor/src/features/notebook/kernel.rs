@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 
 use crate::filetype::Kind;
 use crate::system::storage;
-use crate::system::work::{self, End, Stdin, Work};
+use crate::system::work::{self, Outcome, Stdin, Work};
 use ui::table::Sample;
 
 use super::slices::Part;
@@ -371,8 +371,8 @@ impl Process {
     }
 
     /// Returns how its process ended.
-    pub(crate) fn end(&self) -> Option<&End> {
-        self.work.end()
+    pub(crate) fn outcome(&self) -> Option<&Outcome> {
+        self.work.outcome()
     }
 
     /// Raises `KeyboardInterrupt` in the cell running, if any.

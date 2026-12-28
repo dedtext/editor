@@ -7,10 +7,10 @@ use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
 use lex::{Fences, Lang, LineState, Token};
-use ui::Outcome as Face;
+use ui::RunState;
 
 use crate::features::runner::{Invocation, Origin, Ran, Results, Runnable, Target, Tool};
-use crate::filetype::context::{Candidate, Context, Found, name_in};
+use crate::filetype::context::{Candidate, Context, Contexts, name_in};
 use crate::system::installed;
 
 /// The programs that are looked for on `PATH`, in the order that one is chosen where the lock file does not choose.
@@ -109,7 +109,7 @@ pub(crate) static ROOT_MODULE: Context = Context {
                 Candidate { path: caller.root, item: name.clone(), name, detail, installed: false }
             })
             .collect();
-        Found { implied: (!candidates.is_empty()).then_some(0), candidates, by: None }
+        Contexts { implied: (!candidates.is_empty()).then_some(0), candidates, by: None }
     },
     launch: None,
     bin: None,
@@ -301,8 +301,8 @@ pub(crate) static PLAN: Tool = Tool {
     })
 };
 
-/// Reads what the plan `ran` does to the block of `runnable`, and its face.
-fn planned(ran: &Ran, runnable: &Runnable) -> Option<(Face, String)> {
+/// Reads what the plan `ran` does to the block of `runnable`, and its state.
+fn planned(ran: &Ran, runnable: &Runnable) -> Option<(RunState, String)> {
     let address = runnable.target.name.as_deref()?;
     if !ran.results.planned {
         return None;
@@ -315,9 +315,9 @@ fn planned(ran: &Ran, runnable: &Runnable) -> Option<(Face, String)> {
     .map(|(_, change)| change.as_str())
     .collect();
     Some(match changes[..] {
-        [] => (Face::Passed, "No changes".to_string()),
-        [change] => (Face::Changed, format!("It {change}")),
-        _ => (Face::Changed, format!("{} changes", changes.len())),
+        [] => (RunState::Passed, "No changes".to_string()),
+        [change] => (RunState::Changed, format!("It {change}")),
+        _ => (RunState::Changed, format!("{} changes", changes.len())),
     })
 }
 

@@ -704,22 +704,22 @@ mod drag {
         /// Files, which another app may move or copy.
         Files(Vec<PathBuf>),
         /// A tab, which other apps ignore.
-        Tab(TabFaces),
+        Tab(TabImages),
     }
 
-    /// The faces of a dragged tab.
-    struct TabFaces {
-        tab: Face,
+    /// The images of a dragged tab.
+    struct TabImages {
+        tab: DragImage,
         /// The tab in a window of its own.
-        window: Option<Face>,
+        window: Option<DragImage>,
         opens_window: Box<dyn Fn(Option<WindowOwner>) -> bool>,
-        /// Whether the drag shows the face `window`.
+        /// Whether the drag shows the image `window`.
         in_window: bool,
     }
 
-    impl TabFaces {
-        /// Picks the face for a drop over the window of `owner`, or none where the drag already shows it.
-        fn turn(&mut self, owner: Option<WindowOwner>) -> Option<Face> {
+    impl TabImages {
+        /// Picks the image for a drop over the window of `owner`, or none where the drag already shows it.
+        fn turn(&mut self, owner: Option<WindowOwner>) -> Option<DragImage> {
             let window = self.window.as_ref()?;
             let in_window = (self.opens_window)(owner);
             let turned = std::mem::replace(&mut self.in_window, in_window) != in_window;
@@ -729,16 +729,16 @@ mod drag {
 
     /// An image under the pointer.
     #[derive(Clone)]
-    struct Face {
+    struct DragImage {
         image: Retained<NSImage>,
         size: NSSize,
         /// The offset of the pointer from the top left of the image.
         grab: NSPoint,
     }
 
-    impl Face {
+    impl DragImage {
         /// Converts `picture` at `zoom` points of the screen for each of its points.
-        fn new(picture: &Picture, zoom: f32) -> Option<Face> {
+        fn new(picture: &Picture, zoom: f32) -> Option<DragImage> {
             let pixels = picture.image.resolution();
             let points = |pixels: usize| pixels as f64 * f64::from(zoom / picture.scale);
             let size = NSSize::new(points(pixels[0]), points(pixels[1]));
@@ -746,20 +746,20 @@ mod drag {
             let colors: Vec<u8> =
                 picture.image.pixels().iter().flat_map(|color| color.to_array()).collect();
             let image = super::ns_image(&colors, pixels, NSBitmapFormat::empty(), size)?;
-            Some(Face { image, size, grab: NSPoint::new(grab.x.into(), grab.y.into()) })
+            Some(DragImage { image, size, grab: NSPoint::new(grab.x.into(), grab.y.into()) })
         }
 
         /// Shows the file at `path` as its icon in Finder.
-        fn icon(path: &Path) -> Face {
+        fn icon(path: &Path) -> DragImage {
             let path = NSString::from_str(&crate::workspace::paths::native(path));
-            Face {
+            DragImage {
                 image: NSWorkspace::sharedWorkspace().iconForFile(&path),
                 size: NSSize::new(ICON, ICON),
                 grab: NSPoint::new(ICON / 2.0, ICON / 2.0),
             }
         }
 
-        /// Shows the face as `item` with the pointer at `at` in `view`.
+        /// Shows the image as `item` with the pointer at `at` in `view`.
         fn show(&self, item: &NSDraggingItem, view: &NSView, at: NSPoint) {
             let below = if view.isFlipped() { self.grab.y } else { self.size.height - self.grab.y };
             let origin = NSPoint::new(at.x - self.grab.x, at.y - below);
@@ -774,14 +774,14 @@ mod drag {
     struct Overhang {
         viewport: egui::ViewportId,
         panel: Retained<NSWindow>,
-        face: Face,
+        image: DragImage,
     }
 
     impl Overhang {
         /// Opens a panel over `parent` that no click lands on.
-        fn open(viewport: egui::ViewportId, parent: &NSWindow, face: Face) -> Overhang {
+        fn open(viewport: egui::ViewportId, parent: &NSWindow, image: DragImage) -> Overhang {
             let mtm = parent.mtm();
-            let frame = NSRect::new(NSPoint::new(0.0, 0.0), face.size);
+            let frame = NSRect::new(NSPoint::new(0.0, 0.0), image.size);
             // SAFETY: closing the panel does not release it, so only `Retained` does.
             let panel = unsafe {
                 let panel = NSWindow::initWithContentRect_styleMask_backing_defer(
@@ -798,8 +798,8 @@ mod drag {
             panel.setBackgroundColor(Some(&NSColor::clearColor()));
             panel.setHasShadow(false);
             panel.setIgnoresMouseEvents(true);
-            panel.setContentView(Some(&NSImageView::imageViewWithImage(&face.image, mtm)));
-            let overhang = Overhang { viewport, panel, face };
+            panel.setContentView(Some(&NSImageView::imageViewWithImage(&image.image, mtm)));
+            let overhang = Overhang { viewport, panel, image };
             overhang.follow();
             // SAFETY: the panel is another window than its parent, and leaves its parent as it closes.
             unsafe {
@@ -810,7 +810,7 @@ mod drag {
 
         /// Moves the panel under the pointer.
         fn follow(&self) {
-            let (at, Face { size, grab, .. }) = (NSEvent::mouseLocation(), &self.face);
+            let (at, DragImage { size, grab, .. }) = (NSEvent::mouseLocation(), &self.image);
             // The screen counts up from its bottom edge.
             let origin = NSPoint::new(at.x - grab.x, at.y + grab.y - size.height);
             self.panel.setFrameOrigin(origin);
@@ -843,8 +843,8 @@ mod drag {
                 last
             }
             None if ui::drag::overhangs(ctx) => {
-                let face = Face::new(&ui::drag::ghost_picture(ctx)?, ctx.zoom_factor())?;
-                Overhang::open(viewport, &*super::ns_window(ctx)?, face)
+                let image = DragImage::new(&ui::drag::ghost_picture(ctx)?, ctx.zoom_factor())?;
+                Overhang::open(viewport, &*super::ns_window(ctx)?, image)
             }
             None => return None,
         };
@@ -860,17 +860,17 @@ mod drag {
     /// Changes the picture of the tab that `session` drags once a drop at `at` would do something else.
     fn turn(session: &NSDraggingSession, at: NSPoint) {
         let turned = NATIVE_DRAG.with_borrow_mut(|drag| {
-            let NativeDrag { payload: Payload::Tab(faces), window, .. } = drag.as_mut()? else {
+            let NativeDrag { payload: Payload::Tab(images), window, .. } = drag.as_mut()? else {
                 return None;
             };
-            Some((faces.turn(super::window_owner((at.x, at.y)))?, window.clone()))
+            Some((images.turn(super::window_owner((at.x, at.y)))?, window.clone()))
         });
-        let Some((face, window)) = turned else { return };
+        let Some((image, window)) = turned else { return };
         let Some(view) = window.contentView() else { return };
         let at = pointer_in(&view, &window, at);
         let show = block2::RcBlock::new(|item: NonNull<NSDraggingItem>, _, _: NonNull<Bool>| {
             // SAFETY: AppKit passes an item that lives for the call.
-            face.show(unsafe { item.as_ref() }, &view, at);
+            image.show(unsafe { item.as_ref() }, &view, at);
         });
         let classes = NSArray::from_slice(&[NSPasteboardItem::class()]);
         let options = NSDictionary::<NSString, AnyObject>::new();
@@ -963,22 +963,22 @@ mod drag {
         paths: &[PathBuf],
         picture: Option<&Picture>,
     ) -> Option<()> {
-        let picture = picture.and_then(|picture| Face::new(picture, ctx.zoom_factor()));
+        let shared = picture.and_then(|picture| DragImage::new(picture, ctx.zoom_factor()));
         let item = |(n, path): (usize, &PathBuf)| {
             let url =
                 NSURL::fileURLWithPath(&NSString::from_str(&crate::workspace::paths::native(path)));
-            let face = match &picture {
-                // One picture stands for every file.
-                Some(picture) => (n == 0).then(|| picture.clone()),
+            let image = match &shared {
+                // One image stands for every file.
+                Some(shared) => (n == 0).then(|| shared.clone()),
                 None => {
                     // Each icon after the first sits a little lower and to the right, as Finder stacks them.
-                    let mut icon = Face::icon(path);
+                    let mut icon = DragImage::icon(path);
                     icon.grab.x -= 4.0 * n as f64;
                     icon.grab.y -= 4.0 * n as f64;
                     Some(icon)
                 }
             };
-            (ProtocolObject::from_retained(url), face)
+            (ProtocolObject::from_retained(url), image)
         };
         let items = paths.iter().enumerate().map(item).collect();
         begin(ctx, items, Payload::Files(paths.to_vec()))
@@ -988,15 +988,15 @@ mod drag {
         let item = NSPasteboardItem::new();
         let path_string = NSString::from_str(&crate::workspace::paths::native(path));
         item.setString_forType(&path_string, &NSString::from_str(TAB)).then_some(())?;
-        let face = |picture: Option<Picture>| Face::new(&picture?, ctx.zoom_factor());
-        let tab = face(pictures.tab).unwrap_or_else(|| Face::icon(path));
+        let image = |picture: Option<Picture>| DragImage::new(&picture?, ctx.zoom_factor());
+        let tab = image(pictures.tab).unwrap_or_else(|| DragImage::icon(path));
         let items = vec![(ProtocolObject::from_retained(item), Some(tab.clone()))];
-        let (window, opens_window) = (face(pictures.window), pictures.opens_window);
-        begin(ctx, items, Payload::Tab(TabFaces { tab, window, opens_window, in_window: false }))
+        let (window, opens_window) = (image(pictures.window), pictures.opens_window);
+        begin(ctx, items, Payload::Tab(TabImages { tab, window, opens_window, in_window: false }))
     }
 
-    /// A dragged item and its face, if it shows one.
-    type Item = (Retained<ProtocolObject<dyn NSPasteboardWriting>>, Option<Face>);
+    /// A dragged item and its image, if it shows one.
+    type Item = (Retained<ProtocolObject<dyn NSPasteboardWriting>>, Option<DragImage>);
 
     /// Starts a drag of `items` under the pointer, out of the window of the viewport that draws now.
     fn begin(ctx: &egui::Context, items: Vec<Item>, payload: Payload) -> Option<()> {
@@ -1006,10 +1006,10 @@ mod drag {
         let at = window.convertPointFromScreen(NSEvent::mouseLocation());
         let event = mouse(&window, NSEventType::LeftMouseDragged, at)?;
         let at = view.convertPoint_fromView(at, None);
-        let item = |(writer, face): Item| {
+        let item = |(writer, image): Item| {
             let item = NSDraggingItem::initWithPasteboardWriter(mtm.alloc(), &writer);
-            match face {
-                Some(face) => face.show(&item, &view, at),
+            match image {
+                Some(image) => image.show(&item, &view, at),
                 // AppKit requires a frame that is not empty.
                 // SAFETY: an item may have no contents.
                 None => unsafe {

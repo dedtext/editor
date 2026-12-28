@@ -390,12 +390,12 @@ pub struct ResumeTerminal {
     /// Whether its tab showed the mark of a bell.
     pub bell: bool,
     /// The end of a command that marked its tab.
-    pub outcome: Option<Outcome>,
+    pub outcome: Option<CommandExit>,
 }
 
 /// The end of a command that marks a terminal's tab.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Outcome {
+pub struct CommandExit {
     /// The exit status, if the shell gave one.
     pub status: Option<i32>,
 }

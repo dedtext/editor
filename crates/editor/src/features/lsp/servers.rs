@@ -57,7 +57,7 @@ pub(crate) struct LanguageServers {
     reconciled: Seen<Revision>,
     /// The revision of the window's settings that decided which servers run and how each starts.
     settings: Seen<Revision>,
-    /// The scopes whose servers wait on a look at the files of their projects.
+    /// The scopes whose servers wait until the tools of their projects are detected.
     pub(crate) waiting: Vec<(Scope, FilePath)>,
 }
 
@@ -299,7 +299,7 @@ impl LanguageServers {
                 self.hints.remove(&doc_id);
             }
             let Some((spec, id)) = serving else { continue };
-            // A server that started before the look would stop once the look implied another.
+            // A server that started before the project's tools are detected would stop if they imply another.
             let scope = Scope::from_doc(folders, doc);
             if !self.servers.contains_key(&id) && settings.waits(&scope, doc.path()) {
                 let file = (scope, doc.path().clone());

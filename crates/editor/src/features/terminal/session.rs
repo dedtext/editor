@@ -348,7 +348,7 @@ impl Session {
         let screen = &mut self.screen;
         self.decoding.retain_mut(|job| {
             // A job ends after its last send, so a job that had ended before the take sent everything.
-            let ended = job.end().is_some();
+            let ended = job.outcome().is_some();
             for (key, pixels) in job.take() {
                 if let Some(screen) = screen {
                     screen.deliver(key, pixels);

@@ -53,7 +53,7 @@ impl Lints {
         let (tabs, diagnostics) = (&window.tabs, &mut window.diagnostics);
         self.running.retain(|id, work| {
             let found = work.take().pop();
-            if found.is_none() && work.end().is_none() {
+            if found.is_none() && work.outcome().is_none() {
                 return true;
             }
             let (Some(doc), Some((path, version))) = (tabs.documents.get(*id), self.linted.get(id))

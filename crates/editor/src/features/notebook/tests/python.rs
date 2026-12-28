@@ -98,7 +98,7 @@ fn a_kernel_that_fails_as_it_starts_shows_its_traceback() {
 #[test]
 fn a_cell_whose_python_exits_is_failed_without_a_line() {
     let (_, notebook, doc) = ran_all("python-exit", "# %%\nimport os\nos._exit(3)\n");
-    assert_eq!(face(&notebook, &doc, 0), Face::Failed);
+    assert_eq!(state(&notebook, &doc, 0), RunState::Failed);
     assert_eq!(failure(&notebook, &doc, 0), (None, "`python3` exited with 3".to_string()));
     assert_eq!(notebook.diagnostics(&doc), []);
     let mark = notebook.overlay(&doc, doc.cells()).unwrap().marks[0].clone().unwrap();
@@ -114,7 +114,7 @@ fn a_python_that_exits_once_stopped_leaves_its_cell_stopped() {
     pumped(&mut notebook, &doc, |n, d| !printed(n, d).is_empty());
     notebook.stop(doc.id());
     finished(&mut notebook, &doc);
-    assert_eq!(face(&notebook, &doc, 0), Face::Stopped);
+    assert_eq!(state(&notebook, &doc, 0), RunState::Stopped);
     assert!(notebook.overlay(&doc, doc.cells()).unwrap().failures[0].is_none());
 }
 

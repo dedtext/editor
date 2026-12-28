@@ -14,7 +14,7 @@ use egui::{Key, KeyboardShortcut, Modifiers, Ui};
 use lex::notebook::CellKind;
 use marker::name;
 use ropey::Rope;
-use ui::Outcome as Face;
+use ui::RunState;
 use ui::code::{Band, CodeEditor, LineKey, Spine};
 use ui::menu::MenuItem;
 
@@ -597,7 +597,7 @@ impl NotebookSessions {
             let cell = &doc.cells()[code[c]];
             let key = (record.count, record.ran.unwrap_or(rans[c]), line(text, cell.body.start));
             let mut execution =
-                Execution::restored(key, (record.face, record.elapsed), record.parts.clone());
+                Execution::restored(key, (record.state, record.elapsed), record.parts.clone());
             // A file's path was saved from the notebook's folder.
             let notebook = root.join(&path);
             let folder = notebook.parent().unwrap_or(root);
@@ -651,7 +651,7 @@ impl NotebookSessions {
 
     /// Moves the outputs file of each `.py` notebook in `moves` off the frame, to the name of the notebook's new path.
     fn follow(&mut self, ctx: &egui::Context, moves: &[(FilePath, Option<FilePath>)]) {
-        self.tidying.retain_mut(|work| (work.take(), work.end().is_none()).1);
+        self.tidying.retain_mut(|work| (work.take(), work.outcome().is_none()).1);
         let Some(outputs) = self.outputs.clone() else { return };
         let moves: Vec<(std::path::PathBuf, std::path::PathBuf)> = (moves.iter())
             .filter_map(|(from, to)| Some((from.as_str().into(), to.as_ref()?.as_str().into())))
@@ -891,7 +891,7 @@ impl Extension for NotebookSessions {
                 report.as_ref().is_some_and(|r| r.printed[k].is_some() || r.failures[k].is_some());
             editor.keys.push(run_key(mark, first, (running, output)));
             let (status, faded) =
-                (mark.map(|m| (m.tone(), m.status())), mark.is_some_and(|m| m.faded));
+                (mark.map(|m| (m.shown_state(), m.status())), mark.is_some_and(|m| m.faded));
             cells.push((first, editor.bands.len(), k));
             editor.bands.push(Band {
                 lines: first..last + 1,
@@ -1011,7 +1011,7 @@ impl NotebookSessions {
         if let Some(session) = self.sessions.get_mut(&doc.id())
             && let Some(stale) = session.stale_context(current)
         {
-            let name = |stale: &Path| context.as_ref().and_then(|c| c.found.name(stale));
+            let name = |stale: &Path| context.as_ref().and_then(|c| c.contexts.name(stale));
             let (lead, name) = match stale {
                 Some(stale) => ("Ran in", name(stale).unwrap_or_default().to_string()),
                 None => ("Ran with", crate::system::PYTHON.to_string()),
@@ -1143,7 +1143,7 @@ pub(crate) fn run_key(
     (running, output): (bool, bool),
 ) -> LineKey {
     LineKey {
-        outcome: mark.map_or(Face::Ready, |m| m.face),
+        state: mark.map_or(RunState::Ready, |m| m.state),
         faded: mark.is_some_and(|m| m.faded),
         actions: key_actions(running, output),
         ..LineKey::new(line, "Run Cell")

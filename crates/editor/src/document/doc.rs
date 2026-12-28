@@ -6,7 +6,7 @@ use std::io::{Read as _, Write as _};
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 
-use crate::system::work::{self, End, Work};
+use crate::system::work::{self, Outcome, Work};
 use crate::workspace::FilePath;
 use std::sync::Arc;
 
@@ -1016,14 +1016,14 @@ impl Text<'_> {
         if let Some(stamp) = work.take().pop() {
             self.doc.stamp = stamp;
         }
-        let end = match work.end()? {
-            End::Done => Ok(()),
-            end => Err(end.why()),
+        let result = match work.outcome()? {
+            Outcome::Done => Ok(()),
+            outcome => Err(outcome.why()),
         };
         let Some(Save::Writing(_, text, version, extra)) = self.doc.saving.take() else {
             return None;
         };
-        if end.is_ok() {
+        if result.is_ok() {
             (self.doc.saved, self.doc.saved_version, self.doc.disk_text) =
                 (text, Some(version), None);
             self.doc.saved_changes += 1;
@@ -1035,7 +1035,7 @@ impl Text<'_> {
         if std::mem::take(&mut self.doc.again) {
             self.doc.saving = Some(Save::Due);
         }
-        Some(end)
+        Some(result)
     }
 
     /// Replaces the text with `formatted` as one step of the history.

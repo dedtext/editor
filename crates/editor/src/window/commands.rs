@@ -363,8 +363,8 @@ fn clippable(w: &Root, _: Command, on: &str) -> bool {
 
 /// Cuts or copies by `command` the paths that a row's Cut or Copy on `on` acts on, and says so where it copies.
 fn clip(w: &mut Root, ctx: &Context, command: Command, on: &str) {
-    let clipped = w.extensions.explorer.clip(&w.window.folders, on, command == Command::Cut);
-    w.apply_outcome(ctx, clipped, false);
+    let result = w.extensions.explorer.clip(&w.window.folders, on, command == Command::Cut);
+    w.apply_clipboard_result(ctx, result, false);
 }
 
 /// Copies the path of `on`.

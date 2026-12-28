@@ -71,7 +71,7 @@ pub fn codemap(
     codemap::bands(&painter, strip, bands.len(), |b| bands[b].color(&t));
     for (b, band) in bands.iter().enumerate() {
         if let Some(kind) = band.mark {
-            codemap::tick(&painter, strip, b as f32 / bands.len() as f32, kind.face(&t).1);
+            codemap::tick(&painter, strip, b as f32 / bands.len() as f32, kind.glyph(&t).1);
         }
     }
     let rows = grid.size.0.max(1) as f32;
@@ -83,7 +83,7 @@ pub fn codemap(
     let Some(pointer) = pointer.filter(|_| !egui::Popup::is_any_open(ui.ctx())) else { return };
     let Some(shown) = card(band_at(codemap::share(strip, pointer.y))) else { return };
     let why = shown.finding.map(|(kind, words)| {
-        (kind.face(&t).1, Explanation { headline: words, ..Explanation::default() })
+        (kind.glyph(&t).1, Explanation { headline: words, ..Explanation::default() })
     });
     let card = Card {
         findings: why.iter().map(|(color, why)| (*color, why)).collect(),

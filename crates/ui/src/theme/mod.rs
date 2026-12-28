@@ -28,7 +28,7 @@ pub struct Theme {
     pub sunken: Color32,
     /// Hairlines and separators.
     pub(crate) line: Color32,
-    /// The chosen face of a segmented control, lighter than the track that it sits in.
+    /// The chosen segment of a segmented control, lighter than the track that it sits in.
     pub(crate) thumb: Color32,
     pub(crate) text: Color32,
     /// Hints, units and secondary text.

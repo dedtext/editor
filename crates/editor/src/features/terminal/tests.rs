@@ -358,7 +358,7 @@ mod shell {
         // No frame reads the shell while the command ends, so only the restart sees the end.
         std::thread::sleep(Duration::from_secs(3));
         let new = app.hand_over().unwrap();
-        let outcome = Some(crate::system::state::Outcome { status: Some(0) });
+        let outcome = Some(crate::system::state::CommandExit { status: Some(0) });
         assert_eq!(new.terminals[0].outcome, outcome);
         (app.restarting, app.quitting) = (true, true);
         app.close();

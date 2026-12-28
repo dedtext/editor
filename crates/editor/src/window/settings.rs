@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 
 use crate::document::Doc;
 use crate::document::diagnostics::Diagnostic;
-use crate::filetype::context::{Context, Found};
+use crate::filetype::context::{Context, Contexts};
 use crate::filetype::{Formatter, FormatterSpec, Formatting, Kind, Server};
 use crate::system::preferences::{
     self, Language, NO_SERVER, Preference, Preferences, Problem, SYSTEM_THEME,
@@ -22,8 +22,8 @@ use crate::system::preferences::{
 use crate::system::state::Store;
 use crate::system::work;
 use crate::system::{Revision, Seen};
+use crate::window::background_cache::BackgroundCache;
 use crate::window::drafts::Drafts;
-use crate::window::looks::Looks;
 use crate::workspace::FilePath;
 use crate::workspace::file_watch::FileWatcher;
 use crate::workspace::folders::{self, ServerId};
@@ -64,27 +64,32 @@ pub(crate) struct Settings {
     /// A new theme that is in use but not saved.
     unsaved_theme: Option<String>,
     /// The choices that the files of each project imply.
-    implied: Looks<(PathBuf, Kind), Language>,
+    implied: BackgroundCache<(PathBuf, Kind), Language>,
     /// The contexts in each project, by the kind, the project's folder and the folder of a module where they differ by it.
-    contexts: Looks<(Kind, PathBuf, PathBuf), Found>,
-    /// The revision of the tabs whose files were last listed for a look.
+    contexts: BackgroundCache<(Kind, PathBuf, PathBuf), Contexts>,
+    /// The revision of the tabs whose files were last listed to detect their tools.
     tabs_seen: Seen<Revision>,
-    /// Whether a context was picked since the last look.
+    /// Whether a context was picked since the tools were last detected.
     picked: bool,
-    /// The revision of the looks whose folders were last given to the workspace's watcher.
+    /// The revision of `implied` and `contexts` whose folders were last given to the workspace's watcher.
     watched: Seen<Revision>,
     /// The revision of the table of file types that the window's documents were last styled by.
     pub(crate) kinds_styled: Seen<Revision>,
 }
 
 /// Finds the contexts in `folder` for the files of `dir`.
-fn found(context: &Context, (folder, dir): (&Path, &Path), picked: Option<&Path>) -> Found {
-    let mut found = (context.find)(folder, dir);
-    let other = picked.filter(|picked| found.place(picked).is_none()).zip(context.other.as_ref());
+fn find_contexts(
+    context: &Context,
+    (folder, dir): (&Path, &Path),
+    picked: Option<&Path>,
+) -> Contexts {
+    let mut contexts = (context.find)(folder, dir);
+    let missing = picked.filter(|picked| contexts.place(picked).is_none());
+    let other = missing.zip(context.other.as_ref());
     if let Some(candidate) = other.and_then(|(picked, other)| (other.candidate)(folder, picked)) {
-        found.candidates.push(candidate);
+        contexts.candidates.push(candidate);
     }
-    found
+    contexts
 }
 
 /// Resolves the folder whose contexts the file at `path` in `folder` has.
@@ -96,7 +101,7 @@ fn module(context: &Context, folder: &Path, path: &str) -> PathBuf {
 /// The context of a file as the project's candidates and the person's pick decide it.
 pub(crate) struct InContext<'a> {
     pub(crate) context: &'static Context,
-    pub(crate) found: &'a Found,
+    pub(crate) contexts: &'a Contexts,
     /// The place among the candidates of the one in use.
     pub(crate) current: Option<usize>,
     /// Whether the one in use was picked.
@@ -108,7 +113,7 @@ pub(crate) struct InContext<'a> {
 impl InContext<'_> {
     /// Resolves the folder that the tools run in.
     pub(crate) fn path(&self) -> Option<&Path> {
-        Some(self.found.candidates.get(self.current?)?.path.as_path())
+        Some(self.contexts.candidates.get(self.current?)?.path.as_path())
     }
 }
 
@@ -211,8 +216,8 @@ impl Settings {
             theme: SYSTEM_THEME.into(),
             drafts: Drafts::default(),
             unsaved_theme: None,
-            implied: Looks::default(),
-            contexts: Looks::default(),
+            implied: BackgroundCache::default(),
+            contexts: BackgroundCache::default(),
             tabs_seen: Seen::default(),
             picked: false,
             watched: Seen::default(),
@@ -231,21 +236,21 @@ impl Settings {
         self.implied.get(&(scope.folder.clone()?, scope.kind?))
     }
 
-    /// Whether the tools of `path` wait on a look at its project.
+    /// Whether the tools of `path` wait until those of its project are detected.
     ///
-    /// A server that reads its context at launch also waits on the look for contexts.
+    /// A server that reads its context at launch also waits until the contexts are found.
     pub(crate) fn waits(&self, scope: &Scope, path: &str) -> bool {
         let (Some(kind), Some(_)) = (scope.kind, &scope.folder) else { return false };
         let launches = kind.filetype().context.is_some_and(|context| context.launch.is_some());
-        self.implied(scope).is_none() || (launches && self.found(scope, path).is_none())
+        self.implied(scope).is_none() || (launches && self.contexts_for(scope, path).is_none())
     }
 
-    /// Looks at the project of each of `files` that has not been looked at.
+    /// Detects the tools and contexts of the project of each of `files` that has none yet.
     ///
-    /// - Every one is looked at `again`, which keeps what the last look found until the new one ends.
-    /// - A kind without markers or programs of its own implies nothing, without a look.
-    /// - The looks under way are polled, and a frame without any does nothing more.
-    pub(crate) fn look(
+    /// - With `again`, those of every project are detected, and the last ones are kept until the new ones arrive.
+    /// - A kind without markers or programs of its own implies nothing, without a job.
+    /// - The jobs that run are polled, and a frame without any does nothing more.
+    pub(crate) fn detect_tools(
         &mut self,
         ctx: &egui::Context,
         files: impl Iterator<Item = (Scope, FilePath)>,
@@ -256,7 +261,7 @@ impl Settings {
         for (scope, path) in files {
             let picked = self.choice_of(&scope, |l| l.context.clone());
             let (Some(kind), Some(folder)) = (scope.kind, scope.folder) else { continue };
-            // A change in the project's folder, below it or above it, as in a workspace's, looks at it again.
+            // A change in the project's folder, below it or above it, as in a workspace's, detects them again.
             let related = |touched: &String| {
                 let touched = Path::new(touched);
                 touched.starts_with(&folder) || folder.starts_with(touched)
@@ -268,8 +273,8 @@ impl Settings {
                 let key = (kind, folder.clone(), dir.clone());
                 let picked = picked.map(|picked| folder.join(picked));
                 let folder = folder.clone();
-                let look = move || found(context, (&folder, &dir), picked.as_deref());
-                self.contexts.start(ctx, key, (again, limit), look);
+                let find = move || find_contexts(context, (&folder, &dir), picked.as_deref());
+                self.contexts.start(ctx, key, (again, limit), find);
             }
             if row.markers.is_empty() && row.bins.is_empty() {
                 self.implied.settle((folder, kind), Language::default());
@@ -282,23 +287,24 @@ impl Settings {
         self.contexts.poll();
     }
 
-    /// Lists the folders whose changes look at a project again.
+    /// Lists the folders whose changes detect the tools of a project again.
     ///
-    /// They are the folders of the projects looked at, and of the contexts found, as `.venv` is in a workspace's.
+    /// They are the folders of the projects with detected tools, and of the contexts found, as `.venv` is in a
+    /// workspace's.
     /// An installed context is left out, since the folder of `/usr` is the whole disk.
     pub(crate) fn watched(&mut self) -> Option<BTreeSet<String>> {
         if !self.watched.changed(self.implied.revision() + self.contexts.revision()) {
             return None;
         }
         let projects = self.implied.iter().map(|((folder, _), _)| folder.as_path());
-        let candidates = self.contexts.iter().flat_map(|(_, found)| &found.candidates);
+        let candidates = self.contexts.iter().flat_map(|(_, contexts)| &contexts.candidates);
         let candidates = candidates.filter(|candidate| !candidate.installed);
         let contexts = candidates.filter_map(|candidate| candidate.path.parent());
         Some(projects.chain(contexts).map(|folder| FilePath::from(folder).to_string()).collect())
     }
 
-    /// What the last look found among the contexts of the file at `path` of `scope`.
-    fn found(&self, scope: &Scope, path: &str) -> Option<&Found> {
+    /// The contexts last found for the file at `path` of `scope`.
+    fn contexts_for(&self, scope: &Scope, path: &str) -> Option<&Contexts> {
         let (kind, folder) = (scope.kind?, scope.folder.clone()?);
         let dir = module(kind.filetype().context?, &folder, path);
         self.contexts.get(&(kind, folder, dir))
@@ -311,14 +317,14 @@ impl Settings {
     /// - A pick that is not among them is gone, unless the candidates differ by module, as Terraform's do.
     pub(crate) fn context(&self, scope: &Scope, path: &str) -> Option<InContext<'_>> {
         let context = scope.kind?.filetype().context?;
-        let found = self.found(scope, path)?;
+        let contexts = self.contexts_for(scope, path)?;
         let picked = self.choice_of(scope, |l| l.context.clone());
         let picked =
             picked.zip(scope.folder.as_deref()).map(|(picked, folder)| folder.join(picked));
-        let place = picked.as_deref().and_then(|picked| found.place(picked));
+        let place = picked.as_deref().and_then(|picked| contexts.place(picked));
         let gone = picked.filter(|_| place.is_none() && !context.by_module);
-        let current = place.or(found.implied);
-        Some(InContext { context, found, current, chosen: place.is_some(), gone })
+        let current = place.or(contexts.implied);
+        Some(InContext { context, contexts, current, chosen: place.is_some(), gone })
     }
 
     /// Picks `context` for the files of `scope`.
@@ -864,12 +870,12 @@ mod tests {
             (Scope::new(Kind::Python, Some(&api)), Scope::new(Kind::Python, Some(&web)));
         settings.choose(&web, Choice::Known(Kind::Python.servers()[1].clone()));
         let name = |settings: &Settings, scope| settings.server(scope).map(|s| s.name);
-        assert_eq!(name(&settings, &api), Some("pyright"), "the last pick, before the look");
+        assert_eq!(name(&settings, &api), Some("pyright"), "the last pick, before detection");
         let deadline = soon();
         let file = (api.clone(), FilePath::from(root.join("api/a.py")));
         while settings.waits(&file.0, &file.1) {
-            assert!(Instant::now() < deadline, "the look never ended");
-            settings.look(
+            assert!(Instant::now() < deadline, "the tools were never detected");
+            settings.detect_tools(
                 &ctx,
                 [file.clone()].into_iter(),
                 (false, Duration::from_secs(10)),
@@ -883,26 +889,27 @@ mod tests {
         assert!(settings.server(&api).is_none());
     }
 
-    /// Looks at `file` after changes in `touched` and waits until every look ends.
-    fn finish_look_after(settings: &mut Settings, file: &(Scope, FilePath), touched: &[&Path]) {
+    /// Detects the tools for `file` after changes in `touched`, and waits for every job.
+    fn detect_after(settings: &mut Settings, file: &(Scope, FilePath), touched: &[&Path]) {
         let (ctx, deadline) = (egui::Context::default(), soon());
         let limit = Duration::from_secs(10);
         let touched: BTreeSet<String> =
             touched.iter().map(|path| FilePath::from(*path).to_string()).collect();
-        settings.look(&ctx, [file.clone()].into_iter(), (touched.is_empty(), limit), &touched);
+        let again = touched.is_empty();
+        settings.detect_tools(&ctx, [file.clone()].into_iter(), (again, limit), &touched);
         while settings.implied.busy() || settings.contexts.busy() {
-            assert!(Instant::now() < deadline, "the look never ended");
+            assert!(Instant::now() < deadline, "the tools were never detected");
             std::thread::sleep(Duration::from_millis(5));
-            settings.look(&ctx, std::iter::empty(), (false, limit), &BTreeSet::new());
+            settings.detect_tools(&ctx, std::iter::empty(), (false, limit), &BTreeSet::new());
         }
     }
 
-    fn finish_look(settings: &mut Settings, file: &(Scope, FilePath)) {
-        finish_look_after(settings, file, &[]);
+    fn detect(settings: &mut Settings, file: &(Scope, FilePath)) {
+        detect_after(settings, file, &[]);
     }
 
     #[test]
-    fn a_change_that_the_watcher_sees_in_a_project_looks_at_it_again() {
+    fn a_change_that_the_watcher_sees_in_a_project_detects_its_tools_again() {
         let root = folder("settings-watched", &[]);
         let venv = |name: &str| {
             std::fs::create_dir_all(root.join(name)).unwrap();
@@ -912,16 +919,17 @@ mod tests {
         let mut settings = Settings::default();
         let scope = Scope::new(Kind::Python, Some(&root));
         let file = (scope.clone(), FilePath::from(root.join("a.py")));
-        let count =
-            |settings: &Settings| settings.context(&scope, &file.1).unwrap().found.candidates.len();
-        finish_look(&mut settings, &file);
+        let count = |settings: &Settings| {
+            settings.context(&scope, &file.1).unwrap().contexts.candidates.len()
+        };
+        detect(&mut settings, &file);
         let watched = settings.watched().unwrap();
         assert!(watched.contains(&*FilePath::from(&*root)), "{watched:?}");
         venv("venv-ml");
         let sibling = root.with_file_name("sibling");
-        finish_look_after(&mut settings, &file, &[&sibling]);
+        detect_after(&mut settings, &file, &[&sibling]);
         assert_eq!(count(&settings), 1, "a change outside the project leaves it");
-        finish_look_after(&mut settings, &file, &[&root]);
+        detect_after(&mut settings, &file, &[&root]);
         assert_eq!(count(&settings), 2);
     }
 
@@ -934,7 +942,7 @@ mod tests {
         let scope = Scope::new(Kind::Python, Some(&project));
         let file = (scope.clone(), FilePath::from(project.join("a.py")));
         settings.choose_context(&scope, Some(&root.join("usr")));
-        finish_look(&mut settings, &file);
+        detect(&mut settings, &file);
         let context = settings.context(&scope, &file.1).unwrap();
         assert_eq!(context.path(), Some(&*root.join("usr")));
         assert!(!settings.watched().unwrap().contains(&*FilePath::from(&*root)));
@@ -953,10 +961,10 @@ mod tests {
             let name = |path: &Path| FilePath::from(path.strip_prefix(&root).unwrap());
             (context.path().map(name), context.chosen, context.gone.as_deref().map(name))
         };
-        finish_look(&mut settings, &file);
+        detect(&mut settings, &file);
         assert_eq!(in_use(&settings), (Some(".venv".into()), false, None));
         settings.choose_context(&scope, Some(&root.join("venv-ml")));
-        finish_look(&mut settings, &file);
+        detect(&mut settings, &file);
         assert_eq!(in_use(&settings), (Some("venv-ml".into()), true, None));
         let picked = settings
             .store
@@ -965,10 +973,10 @@ mod tests {
             .choice(("python", Some(&root)), None, |l| l.context.clone());
         assert_eq!(picked, Some(PathBuf::from("venv-ml")), "a pick is kept relative to its folder");
         std::fs::remove_dir_all(root.join("venv-ml")).unwrap();
-        finish_look(&mut settings, &file);
+        detect(&mut settings, &file);
         assert_eq!(in_use(&settings), (Some(".venv".into()), false, Some("venv-ml".into())));
         settings.choose_context(&scope, None);
-        finish_look(&mut settings, &file);
+        detect(&mut settings, &file);
         assert_eq!(in_use(&settings), (Some(".venv".into()), false, None));
     }
 

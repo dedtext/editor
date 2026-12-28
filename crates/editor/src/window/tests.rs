@@ -29,7 +29,7 @@ fn a_window_settles_only_after_slow_work_with_a_deadline_has_ended() {
     });
     let mut work = Some(work);
     crate::testing::assert_window_idle(&screen, &mut app);
-    assert_eq!(work::poll(&mut work), (vec![()], Some(work::End::Done)));
+    assert_eq!(work::poll(&mut work), (vec![()], Some(work::Outcome::Done)));
 }
 
 #[cfg(unix)]

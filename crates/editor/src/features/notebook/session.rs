@@ -12,7 +12,7 @@ use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
 
-use ui::Outcome as Face;
+use ui::RunState;
 use ui::code::Spine;
 
 use super::Output;
@@ -86,7 +86,7 @@ pub(crate) struct Execution {
     ///
     /// The line is none where Python itself ended, which no line is known to have caused.
     pub(crate) failure: Option<(Option<usize>, String)>,
-    pub(crate) face: Face,
+    pub(crate) state: RunState,
     pub(crate) started: Instant,
     pub(crate) elapsed: Option<Duration>,
     /// The cell and the count of the execution that bound each name that it read.
@@ -173,8 +173,8 @@ pub(crate) enum Run {
 pub(crate) struct Mark {
     pub(crate) count: Option<u32>,
     pub(crate) run: Run,
-    /// The face of the end of its last execution.
-    pub(crate) face: Face,
+    /// The state of its last execution.
+    pub(crate) state: RunState,
     /// Whether its output may no longer match its code.
     pub(crate) faded: bool,
     /// The names whose change left the cell stale.
@@ -202,13 +202,13 @@ impl Mark {
         }
     }
 
-    /// Picks the face of its status.
-    pub(crate) fn tone(&self) -> Face {
+    /// Picks the state that its status shows.
+    pub(crate) fn shown_state(&self) -> RunState {
         match self.run {
-            Run::Running(_) => Face::Running,
-            Run::Stale => Face::Changed,
-            Run::Waiting | Run::Edited | Run::Stopped => Face::Ready,
-            Run::Done(_) | Run::Cached => self.face,
+            Run::Running(_) => RunState::Running,
+            Run::Stale => RunState::Changed,
+            Run::Waiting | Run::Edited | Run::Stopped => RunState::Ready,
+            Run::Done(_) | Run::Cached => self.state,
         }
     }
 }
@@ -381,7 +381,7 @@ impl Session {
     pub(crate) fn run(&mut self, cells: Vec<Snap>, target: Option<CellId>, mode: Mode) {
         self.exited = None;
         // An analyzer that ended may start now, as once a person installs Python or picks another environment.
-        if self.analyzer.take_if(|analyzer| analyzer.end().is_some()).is_some() {
+        if self.analyzer.take_if(|analyzer| analyzer.outcome().is_some()).is_some() {
             self.requested.clear();
         }
         self.watching = true;
@@ -674,7 +674,7 @@ impl Session {
         if let Some((id, _)) = self.running.take()
             && let Some(execution) = self.executions.get_mut(&id)
         {
-            execution.face = Face::Stopped;
+            execution.state = RunState::Stopped;
             execution.elapsed = Some(execution.started.elapsed());
         }
     }
@@ -695,9 +695,9 @@ impl Session {
             ctx.request_repaint();
         }
         messages.into_iter().for_each(|message| self.read(message));
-        if let Some(end) = self.kernel.as_ref().and_then(|k| k.process.end()) {
-            let why = match end {
-                work::End::Failed(why) => why.clone(),
+        if let Some(outcome) = self.kernel.as_ref().and_then(|k| k.process.outcome()) {
+            let why = match outcome {
+                work::Outcome::Failed(why) => why.clone(),
                 _ => "Python exited".to_string(),
             };
             let started = self.kernel.as_ref().is_some_and(|k| k.python.is_some());
@@ -709,7 +709,7 @@ impl Session {
                 if let Some(execution) = running.and_then(|id| self.executions.get_mut(&id)) {
                     execution.flush();
                     execution.failure.get_or_insert((None, why));
-                    execution.face = Face::Failed;
+                    execution.state = RunState::Failed;
                 }
                 self.exited = Some(if started { Activity::Exited } else { Activity::Unstarted });
             }
@@ -784,7 +784,7 @@ impl Session {
 
     /// Whether every one of `cells` is analyzed, or the analyzer has ended so that none will be.
     fn analyzed(&self, cells: &[Snap]) -> bool {
-        let ended = self.analyzer.as_ref().is_some_and(|a| a.end().is_some());
+        let ended = self.analyzer.as_ref().is_some_and(|a| a.outcome().is_some());
         ended || cells.iter().all(|c| self.analyses.contains_key(&c.ran))
     }
 
@@ -877,7 +877,7 @@ impl Session {
             marker: snap.marker.clone(),
             code: snap.code.clone(),
             inputs,
-            ..Execution::new((self.count, snap.ran, snap.line), Face::Running)
+            ..Execution::new((self.count, snap.ran, snap.line), RunState::Running)
         };
         parts.into_iter().for_each(|part| execution.add(part));
         self.executions.insert(snap.id, execution);
@@ -937,10 +937,10 @@ impl Session {
                 let Some(execution) = self.executions.get_mut(&id) else { return };
                 execution.flush();
                 execution.elapsed = Some(elapsed);
-                execution.face = match status {
-                    Status::Ok => Face::Passed,
-                    Status::Error => Face::Failed,
-                    Status::Aborted => Face::Stopped,
+                execution.state = match status {
+                    Status::Ok => RunState::Passed,
+                    Status::Error => RunState::Failed,
+                    Status::Aborted => RunState::Stopped,
                 };
                 (execution.cached, execution.effects) = (cached, effects);
                 if !cached {
@@ -1079,15 +1079,16 @@ impl Session {
                 None => return None,
                 Some(_) if edited => Run::Edited,
                 Some(_) if !cause.is_empty() || !files.is_empty() => Run::Stale,
-                Some(Execution { face: Face::Stopped, .. }) => Run::Stopped,
+                Some(Execution { state: RunState::Stopped, .. }) => Run::Stopped,
                 Some(Execution { cached: true, .. }) => Run::Cached,
                 Some(ran) => Run::Done(ran.elapsed.unwrap_or_default()),
             };
             let finished = !matches!(run, Run::Running(_) | Run::Waiting);
             let count = execution(k).map(|e| e.count).filter(|_| finished);
-            let face = execution(k).filter(|_| finished || running).map_or(Face::Ready, |e| e.face);
+            let state =
+                execution(k).filter(|_| finished || running).map_or(RunState::Ready, |e| e.state);
             let faded = edited || !cause.is_empty() || !files.is_empty();
-            Some(Mark { count, faded, run, face, cause, files })
+            Some(Mark { count, faded, run, state, cause, files })
         };
         let marks: Vec<Option<Mark>> = (0..keys.len()).map(mark).collect();
         let ran = |k: usize| {
@@ -1097,10 +1098,10 @@ impl Session {
             .map(|k| match k.checked_sub(1).filter(|&above| ran(above) && ran(k)) {
                 None => Spine::Rest,
                 // Each stretch says how the cell below it went, so only the one into the cell running is in the accent.
-                Some(_) => match marks[k].as_ref().map(|m| m.face) {
-                    Some(Face::Passed) => Spine::Passed,
-                    Some(Face::Failed) => Spine::Failed,
-                    Some(Face::Running) => Spine::Running,
+                Some(_) => match marks[k].as_ref().map(|m| m.state) {
+                    Some(RunState::Passed) => Spine::Passed,
+                    Some(RunState::Failed) => Spine::Failed,
+                    Some(RunState::Running) => Spine::Running,
                     _ => Spine::Rest,
                 },
             })
@@ -1111,7 +1112,7 @@ impl Session {
 
 impl Execution {
     /// Returns an execution that has printed nothing.
-    fn new((count, ran, line): (u32, u64, usize), face: Face) -> Execution {
+    fn new((count, ran, line): (u32, u64, usize), state: RunState) -> Execution {
         Execution {
             count,
             kernel: 0,
@@ -1121,7 +1122,7 @@ impl Execution {
             code: String::new(),
             output: std::sync::Arc::default(),
             failure: None,
-            face,
+            state,
             started: Instant::now(),
             elapsed: None,
             inputs: HashMap::new(),
@@ -1136,14 +1137,14 @@ impl Execution {
 
     /// The execution that a session before this one saved.
     ///
-    /// The code starts at `line` of the current file, and the run ended as `face` after `elapsed` and printing `parts`.
+    /// The code starts at `line` of the current file, and the run ended as `state` after `elapsed` and printing `parts`.
     pub(crate) fn restored(
         (count, ran, line): (u32, u64, usize),
-        (face, elapsed): (Face, Option<Duration>),
+        (state, elapsed): (RunState, Option<Duration>),
         parts: Vec<Part>,
     ) -> Execution {
         let mut execution =
-            Execution { elapsed, restored: true, ..Execution::new((count, ran, line), face) };
+            Execution { elapsed, restored: true, ..Execution::new((count, ran, line), state) };
         parts.into_iter().for_each(|part| execution.add(part));
         execution.flush();
         execution
@@ -1355,7 +1356,7 @@ impl Flow {
             e.cached || e.files.iter().all(|f| !session.changed_files.contains(&f.path))
         };
         let fresh = execution.filter(|e| read(e)).is_some_and(|e| {
-            e.face == Face::Passed
+            e.state == RunState::Passed
                 && e.kernel == session.kernels
                 && session.kernel.is_some()
                 && e.ran == self.rans[s]
@@ -1408,7 +1409,7 @@ mod tests {
         session.evict_at = Some(Instant::now());
         session.pump(&ctx);
         let mut trim = session.evicting.take().unwrap();
-        crate::testing::soon(|| (trim.take(), trim.end().is_some()).1);
+        crate::testing::soon(|| (trim.take(), trim.outcome().is_some()).1);
         assert!(!folder.join("old.pickle").exists() && folder.join("new.pickle").exists());
     }
 }

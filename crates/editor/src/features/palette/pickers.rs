@@ -194,7 +194,7 @@ impl Palette {
             *offered.borrow_mut() = found;
             (choices, None)
         };
-        let outcome = match parent {
+        let response = match parent {
             Some(parent) => {
                 let box_ = (&mut self.open, &mut self.query);
                 ui::input::palette_under(ui, box_, parent, placeholder, choose)
@@ -204,16 +204,16 @@ impl Palette {
                 ui::input::palette(ui, &mut self.open, &mut self.query, placeholder, choose)
             }
         };
-        if outcome.back {
+        if response.back {
             (self.picker, self.query) = (self.picker.and_then(Picker::parent), String::new());
         }
         let value = |k: usize| offered.borrow().get(k).map(|&&(value, _)| value);
-        let picked = outcome.picked.map(|k| match value(k) {
-            Some(value) if outcome.modified && edits(value) => Pick::Edit(value),
+        let picked = response.picked.map(|k| match value(k) {
+            Some(value) if response.modified && edits(value) => Pick::Edit(value),
             Some(value) => Pick::Option(value),
             None => Pick::New(self.query.trim().to_string()),
         });
-        (picked, outcome.highlighted.and_then(value))
+        (picked, response.highlighted.and_then(value))
     }
 
     /// Draws the palette of Change Language Mode.

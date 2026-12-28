@@ -1,4 +1,4 @@
-//! How a run went, and the glyph, color and words that say so.
+//! The state of a run, and the glyph, color and words that say so.
 
 use crate::icon;
 use crate::theme::{self, SMALL, theme};
@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 /// The state that a gutter key shows.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub enum Outcome {
+pub enum RunState {
     #[default]
     Ready,
     Running,
@@ -20,41 +20,37 @@ pub enum Outcome {
     Changed,
 }
 
-pub(crate) fn outcome_face(
-    t: &crate::Theme,
-    outcome: Outcome,
-    faded: bool,
-) -> (&'static str, Color32) {
-    match outcome {
-        Outcome::Ready => (icon::PLAY, t.muted),
-        Outcome::Running => (icon::CIRCLE_NOTCH, t.accent),
-        Outcome::Stopped => (icon::STOP, t.muted),
-        Outcome::Passed if faded => (icon::CHECK_CIRCLE, t.subtle),
-        Outcome::Failed if faded => (icon::X_CIRCLE, t.subtle),
-        Outcome::Changed if faded => (icon::WARNING_CIRCLE, t.subtle),
-        Outcome::Passed => (icon::CHECK_CIRCLE, t.success),
-        Outcome::Failed => (icon::X_CIRCLE, t.danger),
-        Outcome::Changed => (icon::WARNING_CIRCLE, t.warn),
+pub(crate) fn glyph(t: &crate::Theme, state: RunState, faded: bool) -> (&'static str, Color32) {
+    match state {
+        RunState::Ready => (icon::PLAY, t.muted),
+        RunState::Running => (icon::CIRCLE_NOTCH, t.accent),
+        RunState::Stopped => (icon::STOP, t.muted),
+        RunState::Passed if faded => (icon::CHECK_CIRCLE, t.subtle),
+        RunState::Failed if faded => (icon::X_CIRCLE, t.subtle),
+        RunState::Changed if faded => (icon::WARNING_CIRCLE, t.subtle),
+        RunState::Passed => (icon::CHECK_CIRCLE, t.success),
+        RunState::Failed => (icon::X_CIRCLE, t.danger),
+        RunState::Changed => (icon::WARNING_CIRCLE, t.warn),
     }
 }
 
-/// Lays out a run's status of `outcome` leftward from `right`.
+/// Lays out a run's status of `state` leftward from `right`.
 ///
-/// The words are in the outcome's color and the glyph in the color of its key, so a pass is green while its words
+/// The words are in the state's color and the glyph in the color of its key, so a pass is green while its words
 /// stay muted. Each part comes back with its rect and text.
 pub(crate) fn status<'a>(
     ui: &Ui,
     right: &mut Pos2,
-    (outcome, faded): (Outcome, bool),
+    (state, faded): (RunState, bool),
     words: impl IntoIterator<Item = (&'a str, FontId)>,
 ) -> Vec<(Rect, Arc<Galley>, Color32, &'a str)> {
     let t = theme(ui);
-    let (color, (glyph, tone)) = match outcome {
-        Outcome::Ready => (t.muted, ("", t.muted)),
-        Outcome::Running => (t.accent, outcome_face(&t, outcome, faded)),
-        Outcome::Failed => (t.danger, outcome_face(&t, outcome, faded)),
-        Outcome::Changed => (t.warn, outcome_face(&t, outcome, faded)),
-        _ => (t.muted, outcome_face(&t, outcome, faded)),
+    let (color, (glyph, tone)) = match state {
+        RunState::Ready => (t.muted, ("", t.muted)),
+        RunState::Running => (t.accent, glyph(&t, state, faded)),
+        RunState::Failed => (t.danger, glyph(&t, state, faded)),
+        RunState::Changed => (t.warn, glyph(&t, state, faded)),
+        _ => (t.muted, glyph(&t, state, faded)),
     };
     // The glyph is half a gap from the words, which follow each other without one.
     let icons = FontId::new(SMALL, theme::icons());

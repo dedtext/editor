@@ -748,7 +748,7 @@ fn marks(screen: &Screen, layout: &Layout) -> Vec<(usize, usize, ui::terminal::M
 struct Timed {
     /// The line of the command's prompt.
     prompt: Option<usize>,
-    outcome: ui::Outcome,
+    state: ui::RunState,
     /// The time when the command ended.
     ended: Option<Instant>,
     waits: bool,
@@ -765,36 +765,36 @@ struct Timed {
 /// command starts, and only when the command ran longer than `limits.interactive`. A full-screen app or an app that
 /// reads the pointer has none.
 fn timed(screen: &Screen, session: &Session, limits: &Limits) -> Option<Timed> {
-    use ui::Outcome;
+    use ui::RunState;
     if screen.alternate() || screen.modes().mouse != Mouse::Off {
         return None;
     }
     let command = screen.commands().iter().rev().find(|command| command.started.is_some())?;
     let elapsed = command.duration()?;
-    let (outcome, lead, time) = match (command.running(), command.status) {
+    let (state, lead, time) = match (command.running(), command.status) {
         (true, _) if session.running() => {
-            (Outcome::Running, String::new(), running_label(elapsed)?)
+            (RunState::Running, String::new(), running_label(elapsed)?)
         }
         (true, _) => return None,
         (false, _) if elapsed <= limits.interactive => return None,
         (false, Some(status)) if status != 0 => {
-            (Outcome::Failed, format!("exit {status} · "), ended_label(elapsed))
+            (RunState::Failed, format!("exit {status} · "), ended_label(elapsed))
         }
-        (false, _) => (Outcome::Passed, String::new(), ended_label(elapsed)),
+        (false, _) => (RunState::Passed, String::new(), ended_label(elapsed)),
     };
     let waits = command.running() && (session.waits() || elapsed > limits.unresponsive);
     let text = command.text.clone();
     let prompt = screen.resolve(&command.prompt).map(|at| at.line);
     let id = command.id;
-    Some(Timed { prompt, outcome, ended: command.ended, waits, lead, time, elapsed, id, text })
+    Some(Timed { prompt, state, ended: command.ended, waits, lead, time, elapsed, id, text })
 }
 
 impl Timed {
-    /// Builds the command's timer on `row`, showing the outcome's glyph where `glyph` is true.
+    /// Builds the command's timer on `row`, showing the state's glyph where `glyph` is true.
     fn drawn(&self, row: usize, glyph: bool) -> ui::terminal::Timer<'_> {
         ui::terminal::Timer {
             row,
-            outcome: self.outcome,
+            state: self.state,
             glyph,
             waits: self.waits,
             lead: &self.lead,

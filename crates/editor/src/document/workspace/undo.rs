@@ -99,7 +99,7 @@ impl WorkspaceHistory {
         }
         let (work, _) = self.stepping.as_mut()?;
         let report = work.take().pop();
-        if report.is_none() && work.end().is_none() {
+        if report.is_none() && work.outcome().is_none() {
             return None;
         }
         let (_, step) = self.stepping.take()?;

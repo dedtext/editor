@@ -2494,7 +2494,7 @@ fn picking_another_server_closes_a_file_on_the_first_and_opens_it_on_the_second(
     serve(&screen, &mut app, Kind::Python, &["python3", "-c", FAKE, &ty, "listen"]);
     app.open(&screen.ctx, &app.at("a.py"), true);
     sent(&screen, &mut app, &ty, "textDocument/didOpen", 1);
-    // A server that the kind does not pick would stop at the end of the look at the folder, which ty waited on.
+    // A server that the kind does not pick would stop once the folder's tools are detected, which ty waited on.
     let spec = Kind::Python.servers()[1].clone();
     let command = ["python3", "-c", FAKE, &pyright, "listen"];
     let name = spec.name;

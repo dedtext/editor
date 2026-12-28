@@ -18,7 +18,7 @@ use crate::filetype::{FieldReader, Kind};
 use crate::focus::Focused;
 use crate::system::clipboard::Content;
 use crate::system::work::{self, Job, Work};
-use crate::system::{Clipping, Outcome};
+use crate::system::{ClipboardResult, Clipping};
 use crate::views::file::{EditState, dot, downcast};
 use crate::views::paged::PageCache;
 use crate::views::{FileCtx, FileView, Opener, Place, Unit, View};
@@ -371,12 +371,12 @@ impl Binary {
 
     /// Receives the fields once they are read, and selects the bytes of a field that a Structure tab picked.
     fn settle_fields(&mut self) {
-        let (mut read, end) = work::poll(&mut self.reading);
+        let (mut read, outcome) = work::poll(&mut self.reading);
         let mut link = self.link.lock();
         if let Some(fields) = read.pop().map(Arc::new) {
             (self.fields, link.fields) = (Some(Arc::clone(&fields)), Some(fields));
         }
-        if end.is_some() {
+        if outcome.is_some() {
             link.reading = false;
         }
         if let Some(range) = link.picked.take() {
@@ -393,8 +393,8 @@ impl Binary {
         }
         if let Some((path, work)) = self.loading.take() {
             let mut work = Some(work);
-            let (mut read, end) = work::poll(&mut work);
-            match (read.pop(), end, work) {
+            let (mut read, outcome) = work::poll(&mut work);
+            match (read.pop(), outcome, work) {
                 (None, None, Some(work)) => self.loading = Some((path, work)),
                 // A read that fails leaves the field without any inside it, so that it is not read again.
                 (members, ..) => self.fill(&path, members.unwrap_or_default()),
@@ -686,11 +686,11 @@ impl FileView for Binary {
         self.settle_fields();
         self.load_members(ui.ctx());
         if let Some(search) = &mut self.search {
-            let (mut found, end) = work::poll(&mut search.work);
+            let (mut found, outcome) = work::poll(&mut search.work);
             if let Some(found) = found.pop() {
                 search.found = found;
             }
-            search.found.done |= end.is_some();
+            search.found.done |= outcome.is_some();
         }
         let found = self.search.as_ref().map(|s| Found {
             matches: &s.found.ranges,
@@ -793,17 +793,17 @@ impl crate::focus::Selection for &mut Binary {
     }
 
     /// Copies the bytes selected in the form of the column where the selection started, while they have egui's focus.
-    fn copy(&mut self, clipping: &Clipping) -> Option<Outcome> {
+    fn copy(&mut self, clipping: &Clipping) -> Option<ClipboardResult> {
         let focused = clipping.focused == Focused::Widget;
         if !focused || !self.view.has_focus(clipping.ctx) {
             return None;
         }
         Some(match Binary::copy(self, self.view.form(), clipping.copy_size) {
-            Ok((text, note)) => Outcome::Copied {
+            Ok((text, note)) => ClipboardResult::Copied {
                 content: crate::system::clipboard::Content::Text(text),
                 note: Some(note),
             },
-            Err(why) => Outcome::Failed(why),
+            Err(why) => ClipboardResult::Failed(why),
         })
     }
 }

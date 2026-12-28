@@ -1,6 +1,6 @@
 //! The protocol through which every part of the window that can have keyboard focus exposes its selection.
 
-use crate::system::{Clipping, Outcome};
+use crate::system::{ClipboardResult, Clipping};
 
 /// Ranges of a document's text.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -45,17 +45,17 @@ pub(crate) trait Selection {
     }
 
     /// Copies the selection, or returns none where the selection does not take the copy.
-    fn copy(&mut self, _: &Clipping) -> Option<Outcome> {
+    fn copy(&mut self, _: &Clipping) -> Option<ClipboardResult> {
         None
     }
 
     /// Copies the selection and deletes it through the history.
-    fn cut(&mut self, _: &Clipping) -> Option<Outcome> {
+    fn cut(&mut self, _: &Clipping) -> Option<ClipboardResult> {
         None
     }
 
     /// Pastes the platform's pasted `text` on it.
-    fn paste(&mut self, _: &Clipping, _text: Option<&str>) -> Option<Outcome> {
+    fn paste(&mut self, _: &Clipping, _text: Option<&str>) -> Option<ClipboardResult> {
         None
     }
 }

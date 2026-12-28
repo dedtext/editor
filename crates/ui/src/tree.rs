@@ -144,7 +144,7 @@ pub fn entry(
         dot(ui, egui::pos2(edge - radius, rect.center().y), color);
     }
     let mut right = edge - (radius * 2.0 + t.gap);
-    let tallies = counts[1..].iter().copied().zip(TallyKind::ALL[1..].iter().map(|k| k.face(&t)));
+    let tallies = counts[1..].iter().copied().zip(TallyKind::ALL[1..].iter().map(|k| k.glyph(&t)));
     let finds = (icon::MAGNIFYING_GLASS, t.muted);
     for (count, (glyph, color)) in std::iter::once((found, finds)).chain(tallies.rev()) {
         if count == 0 {

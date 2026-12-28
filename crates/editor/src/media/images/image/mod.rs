@@ -26,7 +26,7 @@ use crate::media::is_image;
 #[cfg(target_os = "macos")]
 use crate::media::raster::is_heic;
 use crate::system::work::Work;
-use crate::system::{Clipboard, Clipping, Outcome, Pixels};
+use crate::system::{Clipboard, ClipboardResult, Clipping, Pixels};
 use crate::window::{quantity, thousands};
 use crate::workspace::FilePath;
 use crate::workspace::paths::extension;
@@ -192,32 +192,32 @@ impl Selection for ImageSelection<'_> {
         self.selection.rect = None;
     }
 
-    fn copy(&mut self, clipping: &Clipping) -> Option<Outcome> {
+    fn copy(&mut self, clipping: &Clipping) -> Option<ClipboardResult> {
         if clipping.focused != Focused::Page || !self.image.selects() {
             return None;
         }
         self.image.copy(clipping.ctx, &clipping.path, self.selection.rect);
-        Some(Outcome::Handled)
+        Some(ClipboardResult::Handled)
     }
 
     /// Cuts the selection.
-    fn cut(&mut self, clipping: &Clipping) -> Option<Outcome> {
+    fn cut(&mut self, clipping: &Clipping) -> Option<ClipboardResult> {
         if clipping.focused != Focused::Page || !self.image.selects() {
             return None;
         }
         let cut = self.image.cut(clipping.ctx, &clipping.path, *self.selection);
         self.selection.floats &= cut.is_err();
-        Some(cut.map_or_else(Outcome::Failed, |()| Outcome::Handled))
+        Some(cut.map_or_else(ClipboardResult::Failed, |()| ClipboardResult::Handled))
     }
 
     /// Pastes the clipboard's image, whatever text the platform pasted.
-    fn paste(&mut self, clipping: &Clipping, _: Option<&str>) -> Option<Outcome> {
+    fn paste(&mut self, clipping: &Clipping, _: Option<&str>) -> Option<ClipboardResult> {
         if clipping.focused != Focused::Page || !self.image.pastes() {
             return None;
         }
         let max_side = clipping.ctx.input(|i| i.max_texture_side);
         self.image.paste(clipping.ctx, clipping.clipboard.clone(), max_side);
-        Some(Outcome::Handled)
+        Some(ClipboardResult::Handled)
     }
 }
 

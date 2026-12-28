@@ -57,13 +57,13 @@ pub(crate) fn item_card(window: &Window, path: &str) -> Option<ItemCard> {
     let scope = window.scope(path);
     let (kind, folder) = (scope.kind?, scope.folder.clone()?);
     let resolved = window.context(path)?;
-    let found = resolved.found;
-    if resolved.context.own_search && found.candidates.is_empty() && resolved.gone.is_none() {
+    let contexts = resolved.contexts;
+    if resolved.context.own_search && contexts.candidates.is_empty() && resolved.gone.is_none() {
         return None;
     }
-    let current = resolved.current.and_then(|at| found.candidates.get(at));
+    let current = resolved.current.and_then(|at| contexts.candidates.get(at));
     let (mut rows, mut choices) = (Vec::new(), Vec::new());
-    for (at, candidate) in found.candidates.iter().enumerate() {
+    for (at, candidate) in contexts.candidates.iter().enumerate() {
         let on = resolved.current == Some(at);
         rows.push((candidate.name.clone(), candidate.detail.clone(), on, false));
         choices.push(Choice::Context(candidate.path.clone()));
@@ -85,7 +85,7 @@ pub(crate) fn item_card(window: &Window, path: &str) -> Option<ItemCard> {
     };
     let first = match current {
         Some(current) if resolved.chosen && gone.is_none() => format!("Using `{}`", current.name),
-        Some(current) => match &found.by {
+        Some(current) => match &contexts.by {
             Some(by) => format!("Using `{}` (from `{by}`)", current.name),
             None => format!("Using `{}` (auto)", current.name),
         },

@@ -282,27 +282,30 @@ fn a_block_shows_the_latest_plan_of_its_folder_that_planned_it() {
         plan_run("infra/db.tf", Target::block(&PLAN, "aws_db.x"), 1, "No changes."),
         plan_run("other/main.tf", Target::whole(&PLAN), 2, "No changes."),
     ];
-    let face = |runner: &Runner, path: &str, address: &str| {
+    let planned = |runner: &Runner, path: &str, address: &str| {
         let target = plan_target(address);
         let runnable = Runnable { line: 0, end: 0, target: target.clone() };
         super::planned(runner.covering(path, &target)?, &runnable)
     };
     assert_eq!(
-        face(&runner, "infra/net.tf", "aws_instance.web"),
-        Some((Face::Changed, "2 changes".into()))
+        planned(&runner, "infra/net.tf", "aws_instance.web"),
+        Some((RunState::Changed, "2 changes".into()))
     );
     assert_eq!(
-        face(&runner, "infra/net.tf", "module.vpc"),
-        Some((Face::Changed, "It must be replaced".into()))
+        planned(&runner, "infra/net.tf", "module.vpc"),
+        Some((RunState::Changed, "It must be replaced".into()))
     );
     assert_eq!(
-        face(&runner, "infra/net.tf", "aws_eip.ip"),
-        Some((Face::Passed, "No changes".into()))
+        planned(&runner, "infra/net.tf", "aws_eip.ip"),
+        Some((RunState::Passed, "No changes".into()))
     );
-    assert_eq!(face(&runner, "infra/db.tf", "aws_db.x"), Some((Face::Passed, "No changes".into())));
-    assert_eq!(face(&runner, "elsewhere/main.tf", "aws_instance.web"), None);
+    assert_eq!(
+        planned(&runner, "infra/db.tf", "aws_db.x"),
+        Some((RunState::Passed, "No changes".into()))
+    );
+    assert_eq!(planned(&runner, "elsewhere/main.tf", "aws_instance.web"), None);
     runner.runs = vec![plan_run("main.tf", Target::whole(&PLAN), 0, "Error: Bad")];
-    assert_eq!(face(&runner, "main.tf", "a.b"), None);
+    assert_eq!(planned(&runner, "main.tf", "a.b"), None);
 }
 
 #[test]

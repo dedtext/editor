@@ -450,9 +450,9 @@ impl WorkspaceSearch {
             searching.start(cx, tree);
         }
         if searching.work.is_some() {
-            let (found, end) = work::poll(&mut searching.work);
+            let (found, outcome) = work::poll(&mut searching.work);
             searching.pending.extend(found.into_iter().flatten());
-            let (ended, pending) = (end.is_some(), !searching.pending.is_empty());
+            let (ended, pending) = (outcome.is_some(), !searching.pending.is_empty());
             let wait = searching.wait(&cx.shared.limits);
             if ended || pending && wait.is_zero() {
                 if searching.outdated {

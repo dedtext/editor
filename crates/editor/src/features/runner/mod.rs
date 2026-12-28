@@ -14,13 +14,13 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use ropey::Rope;
-use ui::Outcome as Face;
+use ui::RunState;
 
 use crate::document::doc::{after_splice, line};
 use crate::document::marks::{self, Layer, Reset};
 use crate::document::{Doc, DocId, Splice};
 use crate::filetype::Kind;
-use crate::system::work::{self, End, Stdin, Work};
+use crate::system::work::{self, Outcome, Stdin, Work};
 use crate::system::{Revision, Seen};
 use crate::workspace::FilePath;
 use crate::workspace::paths;
@@ -109,8 +109,8 @@ impl Tool {
     }
 }
 
-/// A function that returns the face and note that a run gives the key of a block.
-pub(crate) type Marker = fn(&Ran, &Runnable) -> Option<(Face, String)>;
+/// A function that returns the state and note that a run gives the key of a block.
+pub(crate) type Marker = fn(&Ran, &Runnable) -> Option<(RunState, String)>;
 
 // A tool is the same tool only by its address.
 impl PartialEq for Tool {
@@ -434,7 +434,7 @@ impl Doc {
         }
         if let Some((scanned, work)) = &mut layer.scanning {
             let found = work.take().pop();
-            if found.is_none() && work.end().is_none() {
+            if found.is_none() && work.outcome().is_none() {
                 return;
             }
             let scanned = *scanned;
@@ -573,13 +573,13 @@ pub(crate) struct Ran {
 }
 
 impl Ran {
-    pub(crate) fn face(&self) -> Face {
-        match self.work.as_ref().map(|w| (self.elapsed, w.end())) {
-            Some((Some(_), Some(End::Done))) => Face::Passed,
-            Some((Some(_), Some(End::Cancelled))) => Face::Stopped,
-            Some((Some(_), Some(_))) => Face::Failed,
-            _ if self.why.is_some() => Face::Failed,
-            _ => Face::Running,
+    pub(crate) fn state(&self) -> RunState {
+        match self.work.as_ref().map(|w| (self.elapsed, w.outcome())) {
+            Some((Some(_), Some(Outcome::Done))) => RunState::Passed,
+            Some((Some(_), Some(Outcome::Cancelled))) => RunState::Stopped,
+            Some((Some(_), Some(_))) => RunState::Failed,
+            _ if self.why.is_some() => RunState::Failed,
+            _ => RunState::Running,
         }
     }
 
@@ -588,32 +588,34 @@ impl Ran {
     /// A run says `Running…` until it has run a second, and then counts its time.
     pub(crate) fn status(&self) -> String {
         let time = self.elapsed.map(crate::views::output::ended_label).unwrap_or_default();
-        match self.face() {
-            Face::Running if self.work.is_none() => "Saving…".to_string(),
-            Face::Running => crate::views::output::running_label(self.started.elapsed())
+        match self.state() {
+            RunState::Running if self.work.is_none() => "Saving…".to_string(),
+            RunState::Running => crate::views::output::running_label(self.started.elapsed())
                 .unwrap_or_else(|| "Running…".to_string()),
-            Face::Stopped => "Stopped".to_string(),
-            Face::Failed if self.elapsed.is_some() => format!("Failed · {time}"),
-            Face::Failed => "Failed".to_string(),
+            RunState::Stopped => "Stopped".to_string(),
+            RunState::Failed if self.elapsed.is_some() => format!("Failed · {time}"),
+            RunState::Failed => "Failed".to_string(),
             _ => time,
         }
     }
 
     /// Whether it has not ended.
     pub(crate) fn running(&self) -> bool {
-        self.face() == Face::Running
+        self.state() == RunState::Running
     }
 
     /// Returns how `target` went in this run.
     ///
     /// A key that the run started on and did not say failed went as the run did, or passed where the run failed
     /// on another key.
-    pub(crate) fn outcome(&self, target: &Target) -> Option<Face> {
+    pub(crate) fn outcome(&self, target: &Target) -> Option<RunState> {
         let (_, name) = self.names.iter().flatten().find(|(t, _)| t == target)?;
         match self.results.outcome(name)? {
-            Face::Running if !self.running() && self.face() == Face::Stopped => Some(Face::Stopped),
-            Face::Running if !self.running() => Some(Face::Passed),
-            face => Some(face),
+            RunState::Running if !self.running() && self.state() == RunState::Stopped => {
+                Some(RunState::Stopped)
+            }
+            RunState::Running if !self.running() => Some(RunState::Passed),
+            state => Some(state),
         }
     }
 
@@ -690,9 +692,9 @@ impl Ran {
                 .iter_mut()
                 .for_each(|(range, _)| *range = range.start - cut..range.end - cut);
         }
-        if let Some(end) = work.end() {
+        if let Some(outcome) = work.outcome() {
             self.elapsed = Some(self.started.elapsed());
-            if let End::Failed(why) = end {
+            if let Outcome::Failed(why) = outcome {
                 self.why = Some(why.clone());
             }
             // A command that could not be built never ran, so the run has no time.

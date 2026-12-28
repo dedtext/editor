@@ -1,6 +1,6 @@
 //! Dockerfiles and Compose files.
 
-use ui::Outcome as Face;
+use ui::RunState;
 
 use crate::drivers::yaml::{self, Entry, entries};
 use crate::features::runner::{Invocation, Ran, Results, Runnable, Scan, Target, Tool, same_file};
@@ -42,12 +42,12 @@ pub(crate) static UP: Tool = Tool {
 const GRACE: u32 = 5;
 
 /// Finds a failed step among the lines of the stage of `runnable`.
-fn failed_stage(ran: &Ran, runnable: &Runnable) -> Option<(Face, String)> {
+fn failed_stage(ran: &Ran, runnable: &Runnable) -> Option<(RunState, String)> {
     let lines = runnable.line..=runnable.end;
     let failures = ran.failures().iter().filter(|_| ran.target.name.is_none());
     let failure =
         failures.into_iter().find(|f| same_file(&f.file, &ran.path) && lines.contains(&f.line))?;
-    Some((Face::Failed, failure.message.clone()))
+    Some((RunState::Failed, failure.message.clone()))
 }
 /// Lists the named stages of a Dockerfile.
 ///

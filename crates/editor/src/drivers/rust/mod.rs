@@ -6,7 +6,7 @@ pub(crate) mod lsp;
 use std::path::{Path, PathBuf};
 
 use serde_json::Value;
-use ui::Outcome as Face;
+use ui::RunState;
 
 use crate::document::marks::ServerRunnable;
 use crate::features::lsp::position;
@@ -221,13 +221,13 @@ fn read(results: &mut Results, line: &str) {
     if let Some((name, outcome)) = line.strip_prefix("test ").and_then(|l| l.rsplit_once(" ... ")) {
         let name = name.strip_suffix(" - should panic").unwrap_or(name);
         // A doc test is named by its file and item, such as `src/lib.rs - add (line 3)`.
-        let face = match outcome.trim() {
-            "ok" => Face::Passed,
-            "FAILED" => Face::Failed,
+        let state = match outcome.trim() {
+            "ok" => RunState::Passed,
+            "FAILED" => RunState::Failed,
             _ => return,
         };
         if !name.contains(" - ") {
-            results.ended(name, face);
+            results.ended(name, state);
         }
     } else if let Some(rest) = line.strip_prefix("thread '") {
         // Such as `thread 'tests::fails' (1298) panicked at src/lib.rs:14:9:`, where the thread's id is newer.
@@ -362,8 +362,8 @@ assertion `left == right` failed
 note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 ";
         let results = read_all(read, output);
-        assert_eq!(results.outcome("tests::adds"), Some(Face::Passed));
-        assert_eq!(results.outcome("tests"), Some(Face::Failed));
+        assert_eq!(results.outcome("tests::adds"), Some(RunState::Passed));
+        assert_eq!(results.outcome("tests"), Some(RunState::Failed));
         assert_eq!(results.outcomes.len(), 2, "a doc test has no key");
         let message = "assertion `left == right` failed left: 2 right: 3";
         assert_eq!(failures(&results), [("src/lib.rs", 14, message)]);

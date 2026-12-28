@@ -21,7 +21,7 @@ pub struct Context {
     /// - The item shows only where a context is found.
     pub own_search: bool,
     /// Finds the candidates in a project's folder for the files of a folder within it.
-    pub find: fn(&Path, &Path) -> Found,
+    pub find: fn(&Path, &Path) -> Contexts,
     /// The arguments and environment of a server that reads the context at its launch.
     pub launch: Option<fn(&Path) -> Launch>,
     /// The folder below a context that has its programs.
@@ -42,9 +42,9 @@ pub struct Other {
     pub candidate: fn(&Path, &Path) -> Option<Candidate>,
 }
 
-/// The contexts that a look found, and the one that the project implies.
+/// The contexts that a file could have, and the one that the project implies.
 #[derive(Debug, Clone, Default, PartialEq)]
-pub struct Found {
+pub struct Contexts {
     pub candidates: Vec<Candidate>,
     /// The place in `candidates` of the one that the project implies.
     pub implied: Option<usize>,
@@ -86,7 +86,7 @@ pub struct Uses<'a> {
     pub formatter: Option<&'a str>,
 }
 
-impl Found {
+impl Contexts {
     /// Names the candidate at `path`.
     pub fn name(&self, path: &Path) -> Option<&str> {
         Some(self.candidates.get(self.place(path)?)?.name.as_str())

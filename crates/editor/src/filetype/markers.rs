@@ -52,7 +52,7 @@ pub fn has(toml: &toml::Table, path: &str) -> bool {
     keys.try_fold(first, |value, key| Some(value?.get(key))).flatten().is_some()
 }
 
-/// The TOML files of one folder that a look has parsed, so that each is read once.
+/// The TOML files of one folder that are already parsed, so that each is read once.
 struct Files<'a> {
     folder: &'a Path,
     tomls: HashMap<&'static str, Option<toml::Table>>,

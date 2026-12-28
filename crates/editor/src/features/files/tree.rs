@@ -12,7 +12,7 @@ use crate::features::files::skeleton::Skeleton;
 use crate::filetype::{Kind, shared_extension};
 use crate::system::Limits;
 use crate::system::state::Layout;
-use crate::system::work::{self, End, Work};
+use crate::system::work::{self, Outcome, Work};
 use crate::window::{Effect, Extension, Paths, Shared, Tabs, Window, thousands};
 use crate::workspace::FilePath;
 use crate::workspace::file_watch::FileWatcher;
@@ -333,8 +333,11 @@ impl FileTree {
 
     /// Ends the running walk and lengthens the wait for the next where the folder is not watched.
     pub(crate) fn end_walk(&mut self, ctx: &egui::Context, now: f64) {
-        if let Some(end) = self.walk.as_ref().and_then(Work::end) {
-            self.walked = Some(if let End::Failed(why) = end { Err(why.clone()) } else { Ok(()) });
+        if let Some(outcome) = self.walk.as_ref().and_then(Work::outcome) {
+            self.walked = Some(match outcome {
+                Outcome::Failed(why) => Err(why.clone()),
+                _ => Ok(()),
+            });
             (self.walk, self.walk_ended) = (None, now);
             self.rescan = RESCAN.max(RESCAN_RATIO * (now - self.walk_started));
             self.head_walks += 1;
@@ -465,10 +468,10 @@ impl FileTree {
                 self.contents.insert(folder, children);
                 found = true;
             }
-            if let Some(end) = work.end() {
+            if let Some(outcome) = work.outcome() {
                 // A folder that the deadline cut off shows nothing and is not watched, until it is opened again.
                 for folder in std::mem::take(waiting) {
-                    if *end == End::TimedOut {
+                    if *outcome == Outcome::TimedOut {
                         let label = folders::label(folders, &folder);
                         let late =
                             format!("`{label}` took over {:?} to list", shared.limits.background);
@@ -626,7 +629,7 @@ impl FileTree {
             for (path, start) in work.take() {
                 self.heads.insert(path, (self.head_walks, start));
             }
-            if work.end().is_some() {
+            if work.outcome().is_some() {
                 // A file that the deadline cut off is not read again until the next walk.
                 for path in self.head_reads.take().map(|(_, reading)| reading).unwrap_or_default() {
                     let unread = (self.head_walks, Start::Kind(None));

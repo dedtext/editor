@@ -30,7 +30,7 @@ impl TallyKind {
     /// The glyph and the tone of its count.
     ///
     /// The kinds of an array describe data rather than faults in code, so they avoid `danger` and `warn`.
-    pub(crate) fn face(self, t: &theme::Theme) -> (&'static str, Color32) {
+    pub(crate) fn glyph(self, t: &theme::Theme) -> (&'static str, Color32) {
         match self {
             TallyKind::Errors => (icon::X_CIRCLE, t.danger),
             TallyKind::Warnings => (icon::WARNING, t.warn),
@@ -156,7 +156,7 @@ fn file_findings(
         return None;
     }
     // A finding's glyph stands under the glyph of its file, one caret's cell in from the left.
-    let (glyph, color) = kind.face(&t);
+    let (glyph, color) = kind.glyph(&t);
     let lead = [path.map(|_| ("", t.muted)), Some((glyph, color))];
     let mut picked = None;
     for &at in ats {
@@ -241,7 +241,7 @@ fn tally_row(
 /// Draws the faceless key of a count of `kind`, led by its glyph.
 fn tally_key(ui: &mut Ui, id_salt: &str, count: usize, kind: TallyKind) -> Response {
     let t = theme(ui);
-    let (glyph, color) = kind.face(&t);
+    let (glyph, color) = kind.glyph(&t);
     let glyph = RichText::new(glyph).size(HINT).family(theme::icons()).color(color);
     let count = RichText::new(count.to_string()).size(HINT).color(color);
     quiet(ui, id_salt, Button::new((glyph, count)))

@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use crate::features::lsp::lambdas::{Lambdas, arrow, modified, word};
 use crate::filetype::context::{
-    Candidate, Context, Found, Launch, Other, Uses, folders_below, name_in,
+    Candidate, Context, Contexts, Launch, Other, Uses, folders_below, name_in,
 };
 use crate::filetype::markers::Marker;
 use crate::filetype::{FILE, FormatterSpec, LANGUAGE_SERVER, NONE};
@@ -67,7 +67,7 @@ pub(crate) static SOLUTION: Context = Context {
 const DEPTH: usize = 2;
 
 /// Finds the solutions in `folder`.
-fn find(folder: &Path, dir: &Path) -> Found {
+fn find(folder: &Path, dir: &Path) -> Contexts {
     let solution = |path: &PathBuf| path.extension().is_some_and(|e| e == "sln" || e == "slnx");
     let solutions_in = |dir: &Path| -> Vec<PathBuf> {
         let entries = std::fs::read_dir(dir).into_iter().flatten().flatten();
@@ -81,7 +81,7 @@ fn find(folder: &Path, dir: &Path) -> Found {
     let solution_at = |above: &Path| candidates.iter().position(|c| c.path.parent() == Some(above));
     let implied =
         dir.ancestors().take_while(|above| above.starts_with(folder)).find_map(solution_at);
-    Found { implied: implied.or((!candidates.is_empty()).then_some(0)), candidates, by: None }
+    Contexts { implied: implied.or((!candidates.is_empty()).then_some(0)), candidates, by: None }
 }
 
 /// Describes the solution at `path`.
@@ -123,11 +123,11 @@ mod tests {
         let files = [("Shop.sln", &*shop), ("tools/Tools.slnx", tools)];
         let root = crate::testing::folder("csharp-sln", &files);
         std::fs::create_dir_all(root.join("tools/src")).unwrap();
-        let found = super::find(&root, &root.join("tools/src"));
+        let solutions = super::find(&root, &root.join("tools/src"));
         let rows: Vec<(&str, &str)> =
-            found.candidates.iter().map(|c| (c.name.as_str(), c.detail.as_str())).collect();
+            solutions.candidates.iter().map(|c| (c.name.as_str(), c.detail.as_str())).collect();
         assert_eq!(rows, [("Shop.sln", "2 projects"), ("tools/Tools.slnx", "1 project")]);
-        assert_eq!(found.implied, Some(1));
+        assert_eq!(solutions.implied, Some(1));
     }
 
     #[test]

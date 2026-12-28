@@ -222,7 +222,7 @@ impl Images {
             match work.take().pop() {
                 Some(Some(about)) => *clip = Clip::Read(about.map(Into::into), Some(path.clone())),
                 Some(None) => *clip = Clip::Missing(path.clone()),
-                None if work.end().is_some() => *clip = Clip::Missing(path.clone()),
+                None if work.outcome().is_some() => *clip = Clip::Missing(path.clone()),
                 None => return ImageState::Waiting,
             }
         }
@@ -318,7 +318,7 @@ impl Images {
                     (entry.state, entry.stamp) = (State::Image(Box::new(image)), stamp)
                 }
                 Some(Err(_)) => entry.state = State::Failed,
-                None if work.end().is_some() => entry.state = State::Failed,
+                None if work.outcome().is_some() => entry.state = State::Failed,
                 None => {}
             }
         }

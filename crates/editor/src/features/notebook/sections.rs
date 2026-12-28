@@ -6,7 +6,7 @@
 use ropey::Rope;
 
 use super::session::Run;
-use super::{Cell, Face, Mark};
+use super::{Cell, Mark, RunState};
 use crate::views::output::{ended_label, running_label};
 use lex::notebook::CellKind;
 use ui::code::Spine;
@@ -96,41 +96,43 @@ pub(crate) fn spine(stretches: impl Iterator<Item = Spine>) -> Spine {
 
 /// Returns what a section's heading shows of its code cells.
 ///
-/// It returns the outcome that the section's key shows, whether that is faded, and the status. A run going in it
+/// It returns the state that the section's key shows, whether that is faded, and the status. A run going in it
 /// shows its time, a failure shows first after that, then cells that wait. A section whose every cell passed shows the
 /// time that they took together, and one with a stale cell says so.
-pub(crate) fn status(marks: &[Option<&Mark>]) -> (Face, bool, Option<(Face, String)>) {
+pub(crate) fn status(marks: &[Option<&Mark>]) -> (RunState, bool, Option<(RunState, String)>) {
     let running = marks.iter().flatten().find_map(|m| match &m.run {
         Run::Running(time) => Some(running_label(*time).unwrap_or_default()),
         _ => None,
     });
     if let Some(time) = running {
-        return (Face::Running, false, Some((Face::Running, time)));
+        return (RunState::Running, false, Some((RunState::Running, time)));
     }
-    let failed =
-        marks.iter().flatten().find(|m| m.face == Face::Failed && !matches!(m.run, Run::Waiting));
+    let failed = marks
+        .iter()
+        .flatten()
+        .find(|m| m.state == RunState::Failed && !matches!(m.run, Run::Waiting));
     if let Some(m) = failed {
-        return (Face::Failed, m.faded, Some((Face::Failed, "failed".to_string())));
+        return (RunState::Failed, m.faded, Some((RunState::Failed, "failed".to_string())));
     }
     if marks.iter().flatten().any(|m| m.run == Run::Waiting) {
-        return (Face::Ready, false, Some((Face::Ready, "waiting".to_string())));
+        return (RunState::Ready, false, Some((RunState::Ready, "waiting".to_string())));
     }
     if marks.iter().flatten().any(|m| m.run == Run::Stale) {
-        return (Face::Changed, false, Some((Face::Changed, "stale".to_string())));
+        return (RunState::Changed, false, Some((RunState::Changed, "stale".to_string())));
     }
     let times: Option<Vec<_>> = marks
         .iter()
-        .map(|m| match m.map(|m| (&m.run, m.face)) {
-            Some((Run::Done(time), Face::Passed)) => Some(*time),
+        .map(|m| match m.map(|m| (&m.run, m.state)) {
+            Some((Run::Done(time), RunState::Passed)) => Some(*time),
             _ => None,
         })
         .collect();
     match times.filter(|t| !t.is_empty()) {
         Some(times) => {
             let faded = marks.iter().flatten().any(|m| m.faded);
-            (Face::Passed, faded, Some((Face::Passed, ended_label(times.iter().sum()))))
+            (RunState::Passed, faded, Some((RunState::Passed, ended_label(times.iter().sum()))))
         }
-        None => (Face::Ready, false, None),
+        None => (RunState::Ready, false, None),
     }
 }
 

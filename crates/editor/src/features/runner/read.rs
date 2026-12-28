@@ -9,7 +9,7 @@
 //! - TeX with `-file-line-error` prints `./main.tex:12: message`, which Tectonic prints after `error: `;
 //! - `brew bundle` prints `Using name`, or `Installing name` and then `Installing name has failed!` where it fails.
 
-use ui::Outcome as Face;
+use ui::RunState;
 
 /// The reader of a tool's output.
 pub(crate) type Reader = fn(&mut Results, &str);
@@ -34,7 +34,7 @@ pub(crate) struct Results {
     /// The reader of the output when more than its outcome counts.
     reader: Option<Reader>,
     /// The outcome of every test by the name that the tool prints, in the order that the tests first ended.
-    pub(crate) outcomes: Vec<(String, Face)>,
+    pub(crate) outcomes: Vec<(String, RunState)>,
     pub(crate) failures: Vec<Failure>,
     /// The test that the lines are about, such as pytest's failure header or Go's `=== RUN`.
     pub(crate) current: Option<String>,
@@ -69,12 +69,12 @@ impl Results {
         Results { reader, ..Results::default() }
     }
 
-    /// Notes that `name` ended as `face`.
-    pub(crate) fn ended(&mut self, name: &str, face: Face) {
+    /// Notes that `name` ended as `state`.
+    pub(crate) fn ended(&mut self, name: &str, state: RunState) {
         match self.outcomes.iter_mut().find(|(n, _)| n == name) {
-            Some((_, was)) if *was != Face::Failed => *was = face,
+            Some((_, was)) if *was != RunState::Failed => *was = state,
             Some(_) => {}
-            None => self.outcomes.push((name.to_string(), face)),
+            None => self.outcomes.push((name.to_string(), state)),
         }
     }
 
@@ -105,17 +105,17 @@ impl Results {
     }
 
     /// Returns how the tests named `name` and the tests below it ended.
-    pub(crate) fn outcome(&self, name: &str) -> Option<Face> {
-        let found: Vec<Face> = (self.outcomes.iter())
+    pub(crate) fn outcome(&self, name: &str) -> Option<RunState> {
+        let states: Vec<RunState> = (self.outcomes.iter())
             .filter(|(n, _)| n == name || n.strip_prefix(name).is_some_and(|r| r.starts_with("::")))
-            .map(|(_, face)| *face)
+            .map(|(_, state)| *state)
             .collect();
-        let any = |face| found.contains(&face);
+        let any = |state| states.contains(&state);
         match () {
-            () if found.is_empty() => None,
-            () if any(Face::Failed) => Some(Face::Failed),
-            () if any(Face::Running) => Some(Face::Running),
-            () => Some(Face::Passed),
+            () if states.is_empty() => None,
+            () if any(RunState::Failed) => Some(RunState::Failed),
+            () if any(RunState::Running) => Some(RunState::Running),
+            () => Some(RunState::Passed),
         }
     }
 }

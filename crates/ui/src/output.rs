@@ -229,8 +229,8 @@ fn output_key(ui: &mut Ui, at: Rect, glyph: &str, note: &str) -> bool {
 
 /// The output of a run, shown in a drawer at the foot of a page by [`drawer`].
 pub struct Drawer<'a, T> {
-    /// The outcome of the run, and that outcome in words, such as `Failed · 3.1s`.
-    pub status: (crate::outcome::Outcome, &'a str),
+    /// The state of the run, and that state in words, such as `Failed · 3.1s`.
+    pub status: (crate::run_state::RunState, &'a str),
     pub text: &'a str,
     /// The spans of its text that the program colored, and those that the editor colored by their token.
     pub colors: Colors<'a>,
@@ -286,9 +286,9 @@ pub fn drawer<T: Copy>(ui: &mut Ui, id: Id, drawer: &Drawer<T>) -> DrawerEvents<
         Vec2::splat(t.row),
     );
     let close = output_key(ui, key, crate::icon::X, "Close");
-    let (outcome, words) = drawer.status;
-    let color = if outcome == crate::outcome::Outcome::Failed { t.danger } else { t.muted };
-    let glyph = crate::outcome::outcome_face(&t, outcome, false).0;
+    let (state, words) = drawer.status;
+    let color = if state == crate::run_state::RunState::Failed { t.danger } else { t.muted };
+    let glyph = crate::run_state::glyph(&t, state, false).0;
     let mut right = pos2(key.left() - t.gap, key.center().y);
     let fonts = [FontId::proportional(HINT), FontId::new(SMALL, theme::icons())];
     for (text, font) in [words, glyph].into_iter().zip(fonts) {
