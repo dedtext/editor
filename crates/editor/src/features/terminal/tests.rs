@@ -551,13 +551,16 @@ mod shell {
         // The tree keeps its selection while a terminal has the keys.
         app.extensions.explorer.select_alone(&app.at("a.txt"));
         until(&screen, &mut app, has_keys);
-        let close = || vec![ui::testing::key(Key::W, Modifiers::COMMAND)];
-        crate::testing::frames(&screen, &mut app, vec![close()]);
+        // Off macOS a terminal with the keys sends ⌃W to its app, so the test runs Close Tab itself.
+        let close = |app: &mut Root| app.run_command(&screen.ctx, Command::CloseTab, On::Shown);
+        let path = terminal_path(&app);
+        close(&mut app);
+        until(&screen, &mut app, |app| !app.window.tabs.contains(&path));
         until(&screen, &mut app, has_keys);
         // The next one closes from a prompt, which takes the keys from the terminal.
         let path = terminal_path(&app);
         start_cat(&screen, &mut app, &path, "cat");
-        crate::testing::frames(&screen, &mut app, vec![close()]);
+        close(&mut app);
         crate::testing::draw_until(&screen, &mut app, |shot| shot.has("Terminate"));
         crate::testing::click_on(&screen, &mut app, "Terminate");
         until(&screen, &mut app, |app| !app.window.tabs.contains(&path));
