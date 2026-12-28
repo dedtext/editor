@@ -889,13 +889,13 @@ fn push_rows(
 /// Collects the paths of the folders that `sections` show open.
 ///
 /// A leading folder contains just the next folder of its row, which the row shows, so the leading folder counts as open.
-pub fn expanded(sections: &[Folder], unfolded: &BTreeSet<String>) -> BTreeSet<String> {
+pub fn expanded(sections: &[Folder], unfolded: impl Fn(&str) -> bool) -> BTreeSet<String> {
     let mut open = BTreeSet::new();
     let mut stack: Vec<&Folder> = sections.iter().collect();
     while let Some(folder) = stack.pop() {
         for inner in &folder.folders {
             open.extend(inner.head.chain.iter().cloned());
-            if unfolded.contains(&inner.head.path) {
+            if unfolded(&inner.head.path) {
                 open.insert(inner.head.path.clone());
                 stack.push(inner);
             }

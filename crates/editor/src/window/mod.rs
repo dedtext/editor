@@ -1338,7 +1338,7 @@ impl Root {
             }
         }
         window.tabs.show(path);
-        extensions.tree.unfold_to(path, &window.folders);
+        extensions.tree.peek_at(path, &window.folders);
     }
 
     /// Opens the file that a link `target` in the document at `from` points to.
@@ -1445,7 +1445,6 @@ impl Root {
             let tab = Tab::new(path.clone(), view, window.tabs.add_doc(doc));
             window.tabs.put(tab);
             window.tabs.forget();
-            extensions.tree.layout.unfolded.extend(paths::ancestors(&path).map(str::to_string));
             if moved {
                 changed.push(format!("`{}`", window.label(&path)));
             }
@@ -1928,7 +1927,7 @@ impl Root {
             window.shared.toasts.push(Err(why.into()));
         }
         extensions.recents.record(ctx, window, back);
-        // The files unfold their folders in the tree, so they open before the saved layout is restored.
+        // The files unfold the sections that they are in, so they open before the saved layout is restored.
         if let Some((opened, folders)) = extensions.recents.take_tabs(window) {
             self.restore_tabs(ctx, opened, folders);
         }

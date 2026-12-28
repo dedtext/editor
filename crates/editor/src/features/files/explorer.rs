@@ -537,9 +537,7 @@ impl Explorer {
         let Some(at) = self.cursor(rows) else { return };
         let Some(path) = rows[at].path().map(str::to_string) else { return };
         match &rows[at].item {
-            files::Item::Folder(_, true) if !filtering => {
-                _ = ctx.tree.layout.unfolded.remove(&path)
-            }
+            files::Item::Folder(_, true) if !filtering => _ = ctx.tree.fold(&path),
             files::Item::Section(_, true) if !filtering => _ = ctx.tree.layout.folded.insert(path),
             _ => {
                 let ancestor =
@@ -558,9 +556,7 @@ impl Explorer {
         let Some(at) = self.cursor(rows) else { return };
         let Some(path) = rows[at].path().map(str::to_string) else { return };
         match &rows[at].item {
-            files::Item::Folder(_, false) if !filtering => {
-                _ = ctx.tree.layout.unfolded.insert(path)
-            }
+            files::Item::Folder(_, false) if !filtering => ctx.tree.unfold(&path),
             files::Item::Section(_, false) if !filtering => {
                 _ = ctx.tree.layout.folded.remove(&path)
             }
@@ -584,7 +580,7 @@ impl Explorer {
         let active = ctx.window.tabs.active_path().cloned();
         match active.filter(|p| paths::on_disk(p) && innermost(&ctx.window.folders, p).is_some()) {
             Some(path) => {
-                ctx.tree.unfold_to(&path, &ctx.window.folders);
+                ctx.tree.peek_at(&path, &ctx.window.folders);
                 self.select_alone(&path);
                 self.reveal = Some(path.to_string());
             }
@@ -608,14 +604,19 @@ impl Explorer {
         let row = rows[self.cursor(rows)?].clone();
         let path = row.path()?.to_string();
         match row.item {
-            files::Item::Folder(..) if !filtering && !ctx.tree.layout.unfolded.remove(&path) => {
-                ctx.tree.layout.unfolded.insert(path);
+            files::Item::Folder(..) if !filtering && !ctx.tree.fold(&path) => {
+                ctx.tree.unfold(&path);
             }
             files::Item::Section(..) if !filtering && !ctx.tree.layout.folded.remove(&path) => {
                 ctx.tree.layout.folded.insert(path);
             }
             files::Item::File(_) if ctx.found.is_some() => ctx.tree.shown = Some(path.into()),
-            files::Item::File(_) => return Some(path),
+            files::Item::File(_) => {
+                if !filtering {
+                    ctx.tree.pick(&path);
+                }
+                return Some(path);
+            }
             _ => {}
         }
         None
@@ -737,6 +738,9 @@ impl Explorer {
             let open = paths::ancestors(&folder).chain([folder.as_str()]).map(str::to_string);
             ctx.tree.layout.unfolded.extend(open);
         }
+        if moving {
+            moves.iter().for_each(|(from, _)| ctx.tree.keep(from));
+        }
         if !moves.is_empty() {
             self.file(ctx, op, moves);
         }
@@ -835,6 +839,7 @@ impl Explorer {
                 Ok(()) => match picker.from {
                     Some(from) => ctx.save_as(from, &path),
                     None => {
+                        ctx.tree.keep(&path);
                         opened = Some(Effect::Open { path: FilePath::from(&path), pinned: true })
                     }
                 },
@@ -964,7 +969,9 @@ impl Explorer {
     pub(crate) fn finish_ops(&mut self, ctx: &mut ExplorerCtx) {
         if let Some((Delete, reply)) = ctx.window.modal.take() {
             let paths = reply.subjects.into_iter().filter_map(SubjectKey::into_path);
-            self.file(ctx, Op::Trash, paths.map(|p| (p, None)).collect());
+            let moves: Moves = paths.map(|p| (p, None)).collect();
+            moves.iter().for_each(|(from, _)| ctx.tree.keep(from));
+            self.file(ctx, Op::Trash, moves);
         }
         let away = desktop::moved_out(&ctx.window.ctx);
         if !away.is_empty() {
@@ -1014,6 +1021,7 @@ impl Explorer {
     pub(crate) fn renamed(&mut self, ctx: &mut ExplorerCtx, from: &str, to: &str) {
         let back = Change::Move { from: to.into(), to: from.into() };
         ctx.window.workspace.record(format!("Rename `{}`", paths::name(from)), vec![back]);
+        ctx.tree.keep(from);
         self.relocate(ctx, from, Some(to));
     }
 
@@ -1035,6 +1043,7 @@ impl Explorer {
             paths.into_iter().filter_map(|p| if under(&p, from) { landed(&p) } else { Some(p) })
         };
         ctx.tree.layout.unfolded = moved(std::mem::take(&mut ctx.tree.layout.unfolded)).collect();
+        ctx.tree.peek.relocate(|p| if under(p, from) { landed(p) } else { Some(p.to_string()) });
         self.selection = moved(std::mem::take(&mut self.selection)).collect();
         if let Some(clipboard) = &mut self.clipboard {
             let paths = std::mem::take(&mut clipboard.paths).into_iter().collect();

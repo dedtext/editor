@@ -347,6 +347,6 @@ impl Root {
             text.set_selection(selection);
         }
         ctx.memory_mut(|m| m.request_focus(focus::code_text(view)));
-        self.extensions.tree.unfold_to(&path, &window.folders);
+        self.extensions.tree.peek_at(&path, &window.folders);
     }
 }

@@ -1082,8 +1082,8 @@ mod tests {
         let (screen, mut app) = opened_in("folder-web", &[("src/w.txt", "w\n")], "src/w.txt");
         let web = app.root().to_path_buf();
         let src = app.at("src").to_string();
+        app.extensions.tree.unfold(&src);
         frames(&screen, &mut app, vec![Vec::new()]);
-        assert!(app.extensions.tree.layout.unfolded.contains(&src));
         app.close();
         let (screen, mut next) = opened_in("folder-api", &[("a.txt", "a\n")], "a.txt");
         next.extensions.recents.history.change(Event::OpenedWorkspace(vec![web.clone()]));

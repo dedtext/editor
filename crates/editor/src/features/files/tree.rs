@@ -7,6 +7,7 @@ use std::time::{Duration, SystemTime};
 
 use crate::document::doc::binary_start;
 use crate::document::reload::{Reread, rereading};
+use crate::features::files::peek::{self, Peek};
 use crate::features::files::skeleton::Skeleton;
 use crate::filetype::{Kind, shared_extension};
 use crate::system::Limits;
@@ -75,6 +76,10 @@ pub(crate) type Head = (String, Start);
 pub(crate) struct FileTree {
     /// The open folders, the folded sections and the place of the Tabs section.
     pub(crate) layout: Layout,
+    /// The folders that are open only for the files on screen.
+    pub(crate) peek: Peek,
+    /// The rows that each section is scrolled by while no filter is typed.
+    pub(crate) scrolls: BTreeMap<String, f32>,
     /// The terminal whose name is typed in its row, and the name so far.
     pub(crate) terminal_naming: Option<(crate::focus::ViewId, String)>,
     /// The path of the folder whose row the tree scrolls to once it shows one.
@@ -415,7 +420,7 @@ impl FileTree {
         folders: &[PathBuf],
         shared: &mut Shared,
     ) -> bool {
-        let open = files::expanded(tree, &self.layout.unfolded);
+        let open = files::expanded(tree, |folder| self.is_open(folder));
         let open: BTreeSet<String> =
             open.into_iter().filter(|f| self.ignored.contains(&format!("{f}/"))).collect();
         if open == self.open_ignored {
@@ -450,7 +455,10 @@ impl FileTree {
                     && let [only] = &children.paths[..]
                     && let Some(inner) = only.strip_suffix('/')
                 {
-                    self.layout.unfolded.insert(inner.to_string());
+                    let layout = &mut self.layout.unfolded;
+                    let peeks = !layout.contains(&folder) && self.peek.folders.contains(&folder);
+                    let folders = if peeks { &mut self.peek.folders } else { layout };
+                    folders.insert(inner.to_string());
                 }
                 self.contents.insert(folder, children);
                 found = true;
@@ -513,14 +521,23 @@ impl FileTree {
     }
 
     /// Rebuilds `tree`'s rows where it is `fresh` or the open or folded folders changed since.
-    pub(crate) fn build_rows(&mut self, tree: &[Folder], fresh: bool) {
-        let folds = (self.layout.unfolded.clone(), self.layout.folded.clone(), self.notes());
+    ///
+    /// It returns the rows that each section then scrolls by where the peeked folders changed.
+    pub(crate) fn build_rows(&mut self, tree: &[Folder], fresh: bool) -> BTreeMap<String, f32> {
+        let open = self.layout.unfolded.union(&self.peek.folders).cloned().collect();
+        let folds = (open, self.layout.folded.clone(), self.notes());
+        let peeked = std::mem::take(&mut self.peek.changed);
+        let mut scrolls = BTreeMap::new();
         if fresh || self.rows.as_ref().is_none_or(|(built, _)| *built != folds) {
-            let open = |path: &str| self.layout.unfolded.contains(path);
+            let open = |path: &str| self.is_open(path);
             let folded = |path: &str| self.layout.folded.contains(path);
             let rows = files::section_rows(tree, (&open, &folded), &folds.2);
+            if let Some((_, old)) = self.rows.as_ref().filter(|_| peeked) {
+                scrolls = peek::steady_scrolls((old, &rows), &self.scrolls);
+            }
             self.rows = Some((folds, rows));
         }
+        scrolls
     }
 
     /// Returns the rows that the tree shows.
@@ -638,16 +655,6 @@ impl FileTree {
         self.head_reads = Some((work, unread));
     }
 
-    /// Opens the folders around `path`, and its folder among `folders`, so that the tree shows its row.
-    pub(crate) fn unfold_to(&mut self, path: &str, folders: &[PathBuf]) {
-        for folder in paths::ancestors(path).filter(|_| paths::on_disk(path)) {
-            self.layout.unfolded.insert(folder.to_string());
-        }
-        if let Some(section) = folders::innermost(folders, path) {
-            self.layout.folded.remove(FilePath::from(section).as_str());
-        }
-    }
-
     /// Opens the folder `path` of the workspace folder `section`, and scrolls the tree to its row once the row shows.
     pub(crate) fn reveal(&mut self, path: FilePath, section: &str) {
         self.layout.folded.remove(section);
@@ -665,6 +672,7 @@ impl FileTree {
         let inside = |p: &str| paths::under(p, path);
         self.layout.unfolded.retain(|p| !inside(p));
         self.layout.folded.remove(path);
+        self.peek.relocate(|p| (!inside(p)).then(|| p.to_string()));
         self.open_ignored.retain(|p| !inside(p));
         self.contents.retain(|p, _| !inside(p));
         self.stale.retain(|p| !inside(p));

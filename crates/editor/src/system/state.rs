@@ -99,7 +99,7 @@ pub struct History {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Layout {
-    /// The folders whose rows are open in the tree.
+    /// The folders that a person opened in the tree.
     pub unfolded: BTreeSet<String>,
     /// The folders of the workspace whose sections are folded.
     pub folded: BTreeSet<String>,

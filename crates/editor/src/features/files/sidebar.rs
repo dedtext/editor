@@ -113,6 +113,7 @@ impl FileTree {
             self.skeleton.draw(ui, middle, top, lights);
             return effects;
         }
+        self.follow(&ctx.window.tabs, &ctx.window.folders);
         let sections = folders::sections(&ctx.window.folders);
         let mut fresh = self.roots.is_none();
         let every = |paths: &[Arc<str>]| files::sections(paths, "", &sections);
@@ -120,7 +121,7 @@ impl FileTree {
         if self.sync_open_ignored(ui.ctx(), &tree, &ctx.window.folders, &mut ctx.window.shared) {
             (tree, fresh) = (every(&self.paths), true);
         }
-        self.build_rows(&tree, fresh);
+        let scrolls = self.build_rows(&tree, fresh);
         let searching = ctx.search.is_some();
         let filtering = searching || !self.filter.trim().is_empty();
         if searching {
@@ -134,8 +135,9 @@ impl FileTree {
         let groups = groups(rows);
         // The head that an arrow moved may be outside the rows drawn, so its place is found from its index.
         let reveal = ctx.explorer.reveal.take();
-        let reveal =
-            reveal.and_then(|r| self.rows_of(ctx.search).iter().position(|p| p.path() == Some(&r)));
+        let place = |path: &str| rows.iter().position(|row| row.path() == Some(path));
+        let peeked = self.peek.scroll.as_deref().filter(|_| !filtering).and_then(place);
+        let reveal = reveal.as_deref().and_then(place).or(peeked);
         // The hint lies under the last header while no folder shows a row, so it speaks for that folder and shows only
         // while the folder is open.
         let bare = groups.iter().all(|group| group.body.is_empty());
@@ -165,6 +167,9 @@ impl FileTree {
         // takes no room from the panel, which would otherwise widen by the margin on every frame.
         let reach = ui.available_rect_before_wrap().with_max_x(ui.max_rect().right() + t.gap);
         let mut child = ui.new_child(egui::UiBuilder::new().max_rect(reach));
+        if peeked.is_some() {
+            self.peek.scroll = None;
+        }
         let mut picked = None;
         let rest = child.scope(|ui| {
             // The rows abut, so that each takes exactly the height that the scroll area counts for it.
@@ -188,6 +193,13 @@ impl FileTree {
                             area.content_margin(egui::Margin { right, ..egui::Margin::ZERO });
                         let local =
                             |at: usize| group.body.contains(&at).then(|| at - group.body.start);
+                        // The rows on screen stay in place as folders above them open or close for another file.
+                        let steady = scrolls.get(&group.path).filter(|_| !filtering);
+                        if let Some(rows) = steady {
+                            let height = group.body.len() as f32 * t.row - ui.available_height();
+                            let top = (rows * t.row).clamp(0.0, height.max(0.0));
+                            area = area.vertical_scroll_offset(top);
+                        }
                         // A folder revealed is scrolled to a third of the way down its section, or as near as the
                         // section's ends allow.
                         if let Some(at) = revealed.and_then(local) {
@@ -195,7 +207,7 @@ impl FileTree {
                             area = area.vertical_scroll_offset(top.max(0.0));
                         }
                         let count = group.body.len();
-                        area.show_rows(ui, t.row, count, |ui, range| {
+                        let scrolled = area.show_rows(ui, t.row, count, |ui, range| {
                             let (start, end) = (range.start, range.end);
                             if let Some(at) = reveal.and_then(local) {
                                 let top = ui.max_rect().top() + (at as f32 - start as f32) * t.row;
@@ -239,6 +251,10 @@ impl FileTree {
                                 space(ui, ctx, height, &group.path, &mut effects);
                             }
                         });
+                        if !filtering {
+                            let rows = scrolled.state.clamped_offset().y / t.row;
+                            self.scrolls.insert(group.path.clone(), rows);
+                        }
                     }
                 }
             });
@@ -269,7 +285,12 @@ impl FileTree {
         }
         match picked {
             Some((path, _)) if searching => self.shown = Some(path.into()),
-            Some((path, pinned)) => effects.push(Effect::Open { path: path.into(), pinned }),
+            Some((path, pinned)) => {
+                if !filtering {
+                    self.pick(&path);
+                }
+                effects.push(Effect::Open { path: path.into(), pinned });
+            }
             None => {}
         }
         // The mascot's paws reach over the hairline, so it is drawn over the rows once they are drawn.
@@ -343,12 +364,8 @@ impl FileTree {
                     };
                     let drawn = ctx.explorer.row(ui, &mut row_ctx, *depth, (path, chain), look);
                     let Some((row, segment, extending)) = drawn else { continue };
-                    if row.clicked()
-                        && !extending
-                        && !filtering
-                        && !self.layout.unfolded.remove(path)
-                    {
-                        self.layout.unfolded.insert(path.clone());
+                    if row.clicked() && !extending && !filtering && !self.fold(path) {
+                        self.unfold(path);
                     }
                     // A right click on a leading folder of the row opens that folder's menu.
                     if row.secondary_clicked() {

@@ -528,7 +528,10 @@ fn command_shift_e_selects_the_file_shown_in_the_tree_and_escape_gives_the_keys_
     let files = [("src/lib/x.py", ""), ("a.py", "")];
     let (screen, mut app) = opened_in("focus-tree", &files, "src/lib/x.py");
     let code = code_text(&app, &app.at("src/lib/x.py"));
-    app.extensions.tree.layout.unfolded.clear();
+    for folder in ["src/lib", "src"] {
+        let folder = app.at(folder);
+        app.extensions.tree.fold(&folder);
+    }
     screen.ctx.memory_mut(|m| m.request_focus(code));
     let shot = frames(&screen, &mut app, vec![]);
     assert_eq!(shot.count("x.py"), 1, "only its tab shows it");
@@ -1005,7 +1008,7 @@ fn a_file_in_a_shut_ignored_folder_reloads_when_a_command_appends_to_it() {
     let (screen, mut app) = opened_in("ignored-append", &files, "tmp/out.txt");
     let tmp = app.at("tmp");
     until(&screen, &mut app, |app| app.extensions.tree.open_ignored.contains(tmp.as_str()));
-    app.extensions.tree.layout.unfolded.remove(tmp.as_str());
+    app.extensions.tree.fold(&tmp);
     until(&screen, &mut app, |app| !app.extensions.tree.open_ignored.contains(tmp.as_str()));
     until(&screen, &mut app, tree_settled);
     append(&app.root().join("tmp/out.txt"), "two\n");
@@ -2323,4 +2326,169 @@ fn a_tab_rows_menu_offers_only_what_its_file_takes_and_closes_its_tab() {
     assert!(menu.has("Copy Path") && !menu.has("Restart"), "{menu:?}");
     frames(&screen, &mut app, vec![menu.click("Close"), vec![]]);
     assert!(!has_tab(&app, "a.txt") && has_tab(&app, "b.txt"));
+}
+
+/// Keeps the names of `names` that have a row in the tree.
+fn rows<'n>(app: &Root, names: &[&'n str]) -> Vec<&'n str> {
+    let paths = app.extensions.tree.shown_rows().iter().filter_map(|row| row.path());
+    let row_names: Vec<&str> = paths.map(crate::workspace::paths::name).collect();
+    names.iter().filter(|name| row_names.contains(name)).copied().collect()
+}
+
+const PEEKED: [(&str, &str); 6] = [
+    ("api/v1/a.py", "a\n"),
+    ("api/v1/near.py", "n\n"),
+    ("api/v1/sub/deep.py", "d\n"),
+    ("api/top.py", "t\n"),
+    ("web/w.py", "w\n"),
+    ("z.py", "z\n"),
+];
+const PEEKED_NAMES: [&str; 5] = ["a.py", "near.py", "deep.py", "top.py", "w.py"];
+
+#[test]
+fn only_the_path_of_the_file_shown_stays_open_as_files_open_switch_and_close() {
+    let (screen, mut app) = opened_in("peek-switch", &PEEKED, "api/v1/a.py");
+    frames(&screen, &mut app, vec![]);
+    assert_eq!(rows(&app, &PEEKED_NAMES), ["a.py", "near.py", "top.py"]);
+    opened(&screen, &mut app, "web/w.py");
+    frames(&screen, &mut app, vec![]);
+    assert_eq!(rows(&app, &PEEKED_NAMES), ["w.py"]);
+    let a = app.at("api/v1/a.py");
+    app.window.tabs.show(&a);
+    frames(&screen, &mut app, vec![]);
+    assert_eq!(rows(&app, &PEEKED_NAMES), ["a.py", "near.py", "top.py"]);
+    let views: Vec<_> = app.tabs.iter().map(|tab| tab.id()).collect();
+    views.into_iter().for_each(|view| app.window.tabs.close(view));
+    frames(&screen, &mut app, vec![]);
+    assert!(rows(&app, &PEEKED_NAMES).is_empty(), "no file is shown");
+    assert!(app.extensions.tree.layout.unfolded.is_empty(), "the saved layout has no peek");
+}
+
+#[test]
+fn a_click_on_a_file_beside_the_one_shown_keeps_their_folder_open() {
+    let (screen, mut app) = opened_in("peek-sibling", &PEEKED, "api/v1/a.py");
+    clicked_with(&screen, &mut app, "near.py", Modifiers::NONE);
+    opened(&screen, &mut app, "web/w.py");
+    frames(&screen, &mut app, vec![]);
+    assert_eq!(rows(&app, &PEEKED_NAMES), ["a.py", "near.py", "top.py", "w.py"]);
+}
+
+#[test]
+fn a_click_keeps_the_folders_around_its_row_and_not_the_deeper_ones() {
+    let (screen, mut app) = opened_in("peek-upper", &PEEKED, "api/v1/a.py");
+    clicked_with(&screen, &mut app, "top.py", Modifiers::NONE);
+    assert_eq!(rows(&app, &["a.py", "top.py"]), ["a.py", "top.py"], "a click closes nothing");
+    opened(&screen, &mut app, "z.py");
+    frames(&screen, &mut app, vec![]);
+    assert_eq!(rows(&app, &PEEKED_NAMES), ["top.py"]);
+}
+
+#[test]
+fn opening_a_folder_inside_a_peeked_one_keeps_both() {
+    let (screen, mut app) = opened_in("peek-inner", &PEEKED, "api/v1/a.py");
+    clicked_with(&screen, &mut app, "sub", Modifiers::NONE);
+    opened(&screen, &mut app, "z.py");
+    frames(&screen, &mut app, vec![]);
+    assert_eq!(rows(&app, &PEEKED_NAMES), ["a.py", "near.py", "deep.py", "top.py"]);
+}
+
+#[test]
+fn a_peeked_folder_that_is_closed_stays_closed_and_is_kept_once_opened_again() {
+    let (screen, mut app) = opened_in("peek-close", &PEEKED, "api/v1/a.py");
+    clicked_with(&screen, &mut app, "v1", Modifiers::NONE);
+    frames(&screen, &mut app, vec![Vec::new(); 2]);
+    assert_eq!(rows(&app, &PEEKED_NAMES), ["top.py"], "the file is still shown");
+    clicked_with(&screen, &mut app, "v1", Modifiers::NONE);
+    opened(&screen, &mut app, "z.py");
+    frames(&screen, &mut app, vec![]);
+    assert_eq!(rows(&app, &PEEKED_NAMES), ["a.py", "near.py", "top.py"]);
+}
+
+#[test]
+fn a_file_picked_from_the_filter_is_only_peeked() {
+    let (screen, mut app) = opened_in("peek-filter", &PEEKED, "z.py");
+    app.extensions.tree.filter = "web".into();
+    draw_until(&screen, &mut app, |shot| shot.has("w.py"));
+    clicked_with(&screen, &mut app, "w.py", Modifiers::NONE);
+    app.extensions.tree.filter.clear();
+    frames(&screen, &mut app, vec![Vec::new()]);
+    assert_eq!(rows(&app, &PEEKED_NAMES), ["w.py"]);
+    opened(&screen, &mut app, "z.py");
+    frames(&screen, &mut app, vec![]);
+    assert!(rows(&app, &PEEKED_NAMES).is_empty());
+}
+
+#[test]
+fn both_panes_peek_their_files_and_a_turn_of_the_focus_moves_no_row() {
+    let (screen, mut app) = opened_in("peek-panes", &PEEKED, "api/v1/a.py");
+    let other = app.window.tabs.other_pane(0);
+    app.window.tabs.focus(other);
+    opened(&screen, &mut app, "web/w.py");
+    frames(&screen, &mut app, vec![]);
+    let both = ["a.py", "near.py", "top.py", "w.py"];
+    assert_eq!(rows(&app, &PEEKED_NAMES), both);
+    app.window.tabs.focus(0);
+    frames(&screen, &mut app, vec![Vec::new()]);
+    assert_eq!(rows(&app, &PEEKED_NAMES), both);
+}
+
+#[test]
+fn a_tab_outside_the_tree_leaves_the_last_file_peeked_until_its_tab_closes() {
+    let (screen, mut app) = opened_in("peek-untitled", &PEEKED, "web/w.py");
+    let view = app.view("web/w.py");
+    crate::testing::untitled(&screen, &mut app, "draft");
+    frames(&screen, &mut app, vec![]);
+    assert_eq!(rows(&app, &PEEKED_NAMES), ["w.py"]);
+    app.window.tabs.close(view);
+    frames(&screen, &mut app, vec![]);
+    assert!(rows(&app, &PEEKED_NAMES).is_empty());
+}
+
+#[test]
+fn renaming_the_file_shown_keeps_its_folder_open() {
+    let (screen, mut app) = opened_in("peek-rename", &PEEKED, "web/w.py");
+    let (old, new) = (app.at("web/w.py"), app.at("web/x.py"));
+    crate::testing::rename(old.as_path(), new.as_path());
+    app.renamed(&screen.ctx, &old, &new);
+    opened(&screen, &mut app, "z.py");
+    until(&screen, &mut app, |app| rows(app, &["w.py", "x.py"]) == ["x.py"]);
+}
+
+#[test]
+fn an_ignored_folder_is_let_go_once_its_file_is_no_longer_shown() {
+    let files = [(".gitignore", "dist/\n"), ("dist/out.js", ""), ("dist/b.js", ""), ("z.py", "")];
+    let (screen, mut app) = opened_in("peek-ignored", &files, "dist/out.js");
+    let dist = app.at("dist").to_string();
+    until(&screen, &mut app, |app| rows(app, &["b.js"]) == ["b.js"]);
+    assert!(app.extensions.tree.open_ignored.contains(&dist));
+    opened(&screen, &mut app, "z.py");
+    frames(&screen, &mut app, vec![]);
+    assert!(app.extensions.tree.open_ignored.is_empty());
+}
+
+#[test]
+fn a_file_opened_scrolls_to_its_row_and_folders_that_close_above_move_no_row_on_screen() {
+    let names: Vec<String> = (0..60).map(|n| format!("a/{n:02}.txt")).collect();
+    let more: Vec<String> = (0..60).map(|n| format!("m{n:02}.txt")).collect();
+    let files: Vec<(&str, &str)> = names.iter().chain(&more).map(|f| (f.as_str(), "")).collect();
+    let (screen, mut app) = opened_in("peek-scroll", &files, "a/55.txt");
+    // The scroll to a row is animated.
+    draw_until(&screen, &mut app, |shot| shot.count("55.txt") == 2);
+    let settled = |app: &mut Root| {
+        let mut last = f32::NAN;
+        until(&screen, app, |app| {
+            let scroll = *app.extensions.tree.scrolls.values().next().unwrap();
+            std::mem::replace(&mut last, scroll) == scroll
+        });
+    };
+    settled(&mut app);
+    let wheeled = vec![egui::Event::PointerMoved(egui::pos2(60.0, 400.0)), wheel(-1200.0)];
+    frames(&screen, &mut app, vec![wheeled]);
+    settled(&mut app);
+    let before = screen.draw(Vec::new(), |ui| app.draw(ui));
+    assert!(before.has("m20.txt") && !before.has("m00.txt"), "{before:?}");
+    app.open(&screen.ctx, &app.at("m20.txt"), false);
+    let after = frames(&screen, &mut app, vec![]);
+    assert!(rows(&app, &["55.txt"]).is_empty());
+    assert_eq!(after.at("m21.txt"), before.at("m21.txt"));
 }
