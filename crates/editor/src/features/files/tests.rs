@@ -1537,6 +1537,20 @@ fn an_empty_folder_says_that_it_has_no_files_until_a_click_on_its_header_folds_i
 }
 
 #[test]
+fn an_empty_folder_added_to_the_workspace_is_watched_and_shows_its_first_file() {
+    let (screen, mut app) = window("beside-bare", &[("a.txt", "a\n")]);
+    walked(&screen, &mut app);
+    let bare = folder("added-bare", &[]);
+    app.add_folder(&screen.ctx, &bare);
+    walked(&screen, &mut app);
+    let path = FilePath::from(&bare);
+    assert!(work::lock(&app.extensions.tree.watched).contains(path.as_str()));
+    std::fs::write(bare.join("first.txt"), "").unwrap();
+    notice(&app, &format!("{path}/first.txt"));
+    draw_until(&screen, &mut app, |shot| shot.has("first.txt"));
+}
+
+#[test]
 fn a_headers_menu_removes_its_folder_and_leaves_its_open_tabs_open() {
     let first = folder("keep", &[("a.txt", "a\n"), ("a.py", "a = 1\n")]);
     let second = folder("drop", &[("b.py", "b = 1\n")]);

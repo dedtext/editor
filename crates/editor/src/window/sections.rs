@@ -265,6 +265,8 @@ impl Root {
     /// Adds the canonical `folder`.
     pub(crate) fn join(&mut self, ctx: &egui::Context, folder: PathBuf) {
         let Extensions { tree, backups, .. } = &mut self.extensions;
+        // The walk of an empty folder may find nothing new, and then does not update what is watched.
+        work::lock(&tree.watched).insert(FilePath::from(&folder).to_string());
         tree.watcher.watch(&folder);
         backups.restore(ctx, &folder);
         self.window.folders.push(folder);
