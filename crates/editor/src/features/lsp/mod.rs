@@ -14,7 +14,6 @@ mod servers;
 mod signature;
 
 use std::collections::{HashMap, HashSet, VecDeque};
-use std::env;
 use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{SyncSender, TrySendError, sync_channel};
@@ -381,11 +380,13 @@ fn diagnostic_code(d: &Value) -> Option<ui::code::DiagnosticCode> {
     Some(ui::code::DiagnosticCode { text, href: href.map(str::to_string) })
 }
 
-/// Whether `why` a server stopped means that its program is not installed.
+/// Whether `why` a server or a formatter stopped means that its program is not installed.
 ///
 /// Rustup's proxy of a component that is not installed starts and then exits with its own message.
 fn missing(why: &str) -> bool {
-    why.ends_with("is not installed") || why.contains("error: Unknown binary '")
+    why.ends_with("is not installed")
+        || why.contains("error: Unknown binary '")
+        || why.contains("help: run `rustup component add ")
 }
 
 impl Server {
@@ -415,7 +416,7 @@ impl Server {
             return (fake, Vec::new());
         }
         let launch = kind.launch(context);
-        let path = env::var_os("PATH");
+        let path = crate::system::search_path::path();
         let mut command = kind.resolve((root, context), &spec.command.to_vec(), path.as_deref());
         command.extend(spec.dialect.arguments(root));
         command.extend(launch.args);
@@ -893,6 +894,13 @@ impl Server {
     pub fn relaunch(&mut self, context: Option<&Path>) {
         if self.context.as_deref() != context {
             self.context = context.map(Path::to_path_buf);
+            self.respec(self.spec.clone());
+        }
+    }
+
+    /// Looks for its missing program again and restarts the server.
+    pub fn search_again(&mut self) {
+        if self.missing().is_some() {
             self.respec(self.spec.clone());
         }
     }

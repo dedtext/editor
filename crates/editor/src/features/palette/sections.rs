@@ -52,12 +52,13 @@ const FILE_SHOWN: [Command; 8] = [
 ];
 
 /// The commands that lead their section, in this order.
-const FIRST: [Command; 14] = [
+const FIRST: [Command; 15] = [
     Command::Settings,
     Command::GoTo,
     Command::Save,
     Command::RenameSymbol,
     Command::DescribeSymbol,
+    Command::FormatCode,
     Command::RunAtCaret,
     Command::RunFile,
     Command::NextChange,

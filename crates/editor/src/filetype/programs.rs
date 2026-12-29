@@ -26,7 +26,7 @@ impl ProgramSearch {
         if self.query.as_ref() != Some(&query) {
             let (kind, folder, programs) = query.clone();
             let work = Work::start(ctx, None, move |job| {
-                let path = std::env::var_os("PATH");
+                let path = crate::system::search_path::path();
                 let file = |program: &String| match kind {
                     Some(kind) => kind.file_of(&folder, program, path.as_deref()),
                     None => crate::system::shells::find(program),

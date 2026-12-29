@@ -1098,6 +1098,25 @@ fn a_reset_in_the_preferences_table_keeps_the_comments_and_undo_brings_the_key_b
 }
 
 #[test]
+fn a_click_on_the_search_path_in_the_preferences_table_lists_it_in_the_code() {
+    let (screen, mut app) = window("search-path-table", &[("a.txt", "a\n")]);
+    with_settings(&screen, &mut app, &[("preferences.json", "{}\n")]);
+    let path = settings_path("preferences.json");
+    app.open(&screen.ctx, &path, true);
+    until(&screen, &mut app, |app| app.tabs.doc(&path).is_some());
+    let count = format!("{} folders", crate::system::search_path::builtin().count() - 1);
+    let filter = vec![egui::Event::Text("search path".into())];
+    let shot = frames(&screen, &mut app, vec![vec![], vec![]]);
+    let shot = frames(&screen, &mut app, vec![shot.click("Filter settings"), filter, vec![]]);
+    assert!(shot.has("Search Path") && shot.has("tools.path"), "{shot:?}");
+    let shot = frames(&screen, &mut app, vec![shot.click(&count), vec![], vec![]]);
+    assert!(!shot.has("Search Path"), "the code is shown: {shot:?}");
+    let text = app.tabs.doc(&path).unwrap().text().to_string();
+    let file: serde_json::Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(file, serde_json::json!({"tools": {"path": ["..."]}}));
+}
+
+#[test]
 fn a_theme_opens_as_a_table_and_a_click_on_a_word_lights_the_row_of_its_color() {
     let (screen, mut app) = window("theme-table", &[("a.py", "@cache\n")]);
     // No language server starts, since one would recolor the word.
@@ -1562,6 +1581,7 @@ fn the_menu_bar_shows_only_the_actions_that_apply_to_the_file_shown() {
     screen.draw(Vec::new(), |ui| app.draw(ui));
     let visible = queue(&screen.ctx, |queued| queued.visible.clone());
     assert!(visible.contains(&Command::RenameSymbol), "{visible:?}");
+    assert!(!visible.contains(&Command::FormatCode), "plain text has no formatter");
     let servers = [
         Command::StopLanguageServer,
         Command::RestartLanguageServer,

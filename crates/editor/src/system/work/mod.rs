@@ -22,6 +22,8 @@ pub use waker::{Waker, move_viewport};
 
 use group::Group;
 
+use super::search_path;
+
 /// The number of bytes at the end of a process's stderr that are kept for its failure message.
 const STDERR_TAIL: usize = 4096;
 
@@ -462,6 +464,8 @@ impl Process {
 }
 
 /// Builds a command of `program` with `args` in `root` in a session of its own.
+///
+/// The process searches [`search_path::path`], and so does the start of a `program` that is only a name.
 /// On Windows it opens no console.
 pub fn command(
     program: impl AsRef<OsStr>,
@@ -470,6 +474,9 @@ pub fn command(
 ) -> Command {
     let mut command = Command::new(program);
     command.args(args).current_dir(root).stdout(Stdio::piped()).stderr(Stdio::piped());
+    if let Some(path) = search_path::path() {
+        command.env("PATH", path);
+    }
     group::prepare(&mut command);
     command
 }

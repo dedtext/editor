@@ -5,6 +5,7 @@
 use serde_json::Value;
 
 use super::{Main, SYSTEM_THEME};
+use crate::system::search_path;
 
 /// The section of the files and folders trusted to fetch from the web.
 pub const TRUST: &str = "trust";
@@ -13,11 +14,13 @@ pub const TRUST: &str = "trust";
 pub enum Section {
     View,
     Terminal,
+    Tools,
     Suppress,
 }
 
 impl Section {
-    pub const ALL: [Section; 3] = [Section::View, Section::Terminal, Section::Suppress];
+    pub const ALL: [Section; 4] =
+        [Section::View, Section::Terminal, Section::Tools, Section::Suppress];
 
     pub fn parse(key: &str) -> Option<Section> {
         Section::ALL.into_iter().find(|section| section.key() == key)
@@ -28,6 +31,7 @@ impl Section {
         match self {
             Section::View => "view",
             Section::Terminal => "terminal",
+            Section::Tools => "tools",
             Section::Suppress => "suppress",
         }
     }
@@ -36,6 +40,7 @@ impl Section {
         match self {
             Section::View => "View",
             Section::Terminal => "Terminal",
+            Section::Tools => "Tools",
             Section::Suppress => "Suppressed",
         }
     }
@@ -56,6 +61,8 @@ pub enum Type {
     Count,
     /// A path in a field, or `null` for the default.
     Path,
+    /// A list of folders. Only the code edits it.
+    Folders,
     /// One of a few values.
     ///
     /// Each value is written as JSON after its label.
@@ -71,6 +78,7 @@ impl Type {
             Type::Switch => "`true` or `false`".into(),
             Type::Count => "a whole number".into(),
             Type::Path => "a path or `null`".into(),
+            Type::Folders => "a list of folders".into(),
             Type::Theme => "the name of a theme".into(),
             Type::Choice(choices) => {
                 let values: Vec<String> =
@@ -90,6 +98,9 @@ impl Type {
             Type::Switch => value.is_boolean(),
             Type::Count => value.is_u64(),
             Type::Path => value.is_string() || value.is_null(),
+            Type::Folders => {
+                value.as_array().is_some_and(|folders| folders.iter().all(Value::is_string))
+            }
             Type::Theme => value.is_string(),
             Type::Choice(_) => self.choices().iter().any(|(_, choice)| choice == value),
         }
@@ -244,6 +255,13 @@ pub static SETTINGS: &[Setting] = &[
         applies: Applies::NextTerminal,
     },
     Setting {
+        section: Section::Tools,
+        key: "path",
+        name: "Search Path",
+        kind: Type::Folders,
+        applies: Applies::AtOnce,
+    },
+    Setting {
         section: Section::Suppress,
         key: "mascot",
         name: "Mascot",
@@ -265,6 +283,15 @@ pub static SETTINGS: &[Setting] = &[
         applies: Applies::AtOnce,
     },
 ];
+
+/// Counts the folders that `value` of a [`Type::Folders`] has searched, such as `3 folders`.
+pub fn folder_count(value: &Value) -> String {
+    let entries: Vec<String> = serde_json::from_value(value.clone()).unwrap_or_default();
+    match search_path::folder_count(&entries) {
+        1 => "1 folder".into(),
+        count => format!("{count} folders"),
+    }
+}
 
 /// Looks up `key` among the settings of `section`.
 pub fn find(section: Section, key: &str) -> Option<&'static Setting> {

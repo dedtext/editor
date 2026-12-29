@@ -5,11 +5,14 @@ use serde_json::Value;
 use ui::code::{Completion, CompletionKind};
 
 use super::{
-    FieldType, completion, key_range, lint_json, location_at, text_range, without_siblings,
+    FieldType, completion, key_range, lint_json, location_at, text_range, value_completions,
+    without_siblings,
 };
 use crate::document::diagnostics::Diagnostic;
+use crate::system::jsonc::Shape;
 use crate::system::preferences::Main;
 use crate::system::preferences::keys::{self, Section, TRUST, Type};
+use crate::system::search_path;
 
 /// The fields of [`TRUST`].
 const TRUST_FIELDS: &[(&str, FieldType)] =
@@ -47,6 +50,16 @@ pub(crate) fn lint(_path: &str, lines: &[&str]) -> Vec<Diagnostic> {
                     report.error(range, headline);
                     continue;
                 };
+                if let (Type::Folders, Shape::List(folders)) = (setting.kind, &field.value.shape) {
+                    for folder in folders {
+                        let Shape::Text(text) = &folder.shape else { continue };
+                        if !search_path::is_valid(text) {
+                            let headline = format!("`{text}` is not searched");
+                            let why = report.error(text_range(folder), headline);
+                            why.help = Some("Start the folder with `/` or `~/`.".into());
+                        }
+                    }
+                }
                 if setting.kind == Type::Theme
                     && let Some(theme) = value.as_str()
                 {
@@ -75,7 +88,10 @@ pub(crate) fn complete(_path: &str, text: &Rope, caret: usize) -> Vec<Completion
         ([section], true) => {
             let Some(section) = Section::parse(section) else { return Vec::new() };
             let offer = |setting: &keys::Setting| {
-                let default = setting.default().to_string();
+                let default = match setting.kind {
+                    Type::Folders => keys::folder_count(&setting.default()),
+                    _ => setting.default().to_string(),
+                };
                 completion(CompletionKind::Field, setting.key, default, setting.applies.sentence())
             };
             section.settings().map(offer).collect()
@@ -83,6 +99,10 @@ pub(crate) fn complete(_path: &str, text: &Rope, caret: usize) -> Vec<Completion
         ([section, key], false) => {
             let setting = Section::parse(section).and_then(|section| keys::find(section, key));
             let Some(setting) = setting else { return Vec::new() };
+            if setting.kind == Type::Folders {
+                let folders = std::iter::once(search_path::BUILTIN).chain(search_path::builtin());
+                return without_siblings(value_completions(folders), &location.siblings);
+            }
             let texts = setting.kind.choices().into_iter();
             let offer = |(label, value): (String, Value)| {
                 let text = value.as_str()?;
@@ -108,6 +128,7 @@ mod tests {
   "view": {"whitespace": "yes", "theme": "nrod", "typehint": true},
   "terminal": {"scrollback": -4, "option_as_meta": "up", "shell": null},
   "trust": {"files": 1},
+  "tools": {"path": ["~/bin", "...", "bin"]},
   "windows": {}
 }"#;
         let found = lint(PATH, &text.lines().collect::<Vec<_>>());
@@ -125,7 +146,8 @@ mod tests {
                     "Expected `false`, `\"left\"`, `\"right\"` or `true` after `option_as_meta`"
                 ),
                 mark(4, "1", "Expected a list after `files`"),
-                mark(5, "windows", "Unknown section `windows`"),
+                mark(5, "bin", "`bin` is not searched"),
+                mark(6, "windows", "Unknown section `windows`"),
             ]
         );
         assert_eq!(found[2].why.help.as_deref(), Some("Did you mean `typehints`?"));
@@ -139,12 +161,14 @@ mod tests {
             let caret = text.find(at).unwrap() + at.len();
             complete(PATH, &text.into(), caret).into_iter().map(|c| c.label).collect()
         };
-        assert_eq!(labels("{\"\"}", "{\""), ["view", "terminal", "suppress"]);
+        assert_eq!(labels("{\"\"}", "{\""), ["view", "terminal", "tools", "suppress"]);
         let keys = labels("{\"terminal\": {\"scrollback\": 9, \"sh\"}}", "\"sh");
         assert!(keys.contains(&"shell_integration".into()) && !keys.contains(&"scrollback".into()));
         let sides = labels("{\"terminal\": {\"option_as_meta\": \"l\"}}", "\"l");
         assert_eq!(sides, ["left", "right"]);
         let themes = labels("{\"view\": {\"theme\": \"d\"}}", "\"d");
         assert!(themes.contains(&"system".into()) && themes.contains(&"dark".into()));
+        let folders = labels("{\"tools\": {\"path\": [\"~/.cargo/bin\", \"\"]}}", ", \"");
+        assert!(folders.contains(&"...".into()) && !folders.contains(&"~/.cargo/bin".into()));
     }
 }

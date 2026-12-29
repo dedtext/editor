@@ -405,6 +405,12 @@ fn has_language(w: &Root, view: ViewId) -> bool {
     w.window.tabs.doc_in(view).is_some_and(|doc| doc.kind().is_some())
 }
 
+/// Whether the file of `view` is of a kind with formatters.
+fn formats(w: &Root, _: Command, view: ViewId) -> bool {
+    let doc = w.window.tabs.doc_in(view).filter(|doc| !paths::read_only(doc.path()));
+    doc.and_then(|doc| doc.kind()).is_some_and(|kind| kind.formats())
+}
+
 /// Whether the file of `view` has a server that is not missing.
 fn served(w: &Root, _: Command, view: ViewId) -> bool {
     server(w, view).is_some_and(|s| s.missing().is_none())
@@ -753,6 +759,14 @@ commands!(
             |w, _, view| describes(w, view),
             |w, ctx, _, view| w.extensions.servers.describe(ctx, &w.window, view)
         )),
+    Command::FormatCode = CommandSpec::new("Format Code")
+        .keywords("formatter document file prettier rustfmt gofmt ruff black indent tidy")
+        .menu("Edit", 2)
+        .run(Run::View(Some(formats), formats, |w, _, _, view| {
+            if w.extensions.servers.format_code(&mut w.window, view) {
+                w.extensions.palette.start("", Some(Picker::Formatter));
+            }
+        })),
     Command::NextProblem = CommandSpec::new("Next Problem")
         .keys(&[KeyboardShortcut::new(NONE, Key::F8)])
         .keywords("error warning diagnostic finding lint")

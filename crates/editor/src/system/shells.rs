@@ -40,7 +40,7 @@ fn search() -> (Vec<PathBuf>, Option<OsString>) {
     let nix = std::env::var_os("HOME").map(|home| Path::new(&home).join(".nix-profile/bin"));
     let fixed = ["/opt/homebrew/bin", "/usr/local/bin", "/run/current-system/sw/bin"];
     let folders = fixed.into_iter().map(PathBuf::from).chain(nix).collect();
-    (folders, std::env::var_os("PATH"))
+    (folders, crate::system::search_path::path())
 }
 
 /// Lists the files of `etc_shells` and the known shells in `folders` and `path` without duplicates.

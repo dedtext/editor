@@ -142,7 +142,7 @@ The folder `system::storage::settings` keeps one file or folder for each table t
 
 | File | What it changes |
 | --- | --- |
-| `preferences.json` | The look of every window, the theme by name, and the trust given to files |
+| `preferences.json` | The look of every window, the theme by name, the trust given to files, and the folders searched for tools |
 | `keyboard.json` | The keys of `commands!`, by each command's name, such as `go-to-line` |
 | `decorations.json` | How the editor draws apart from its colors, such as the look of a server's hints |
 | `themes/{name}.json` | The themes of `crates/ui/themes/`, which are written in the same format |

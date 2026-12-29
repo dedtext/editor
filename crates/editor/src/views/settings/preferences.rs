@@ -10,10 +10,11 @@ use ui::table::{self, Editable};
 use super::{edit, object, unreadable};
 use crate::document::Doc;
 use crate::system::preferences::Main;
-use crate::system::preferences::keys::{Section, Setting, TRUST, Type};
+use crate::system::preferences::keys::{Section, Setting, TRUST, Type, folder_count};
+use crate::system::search_path;
 use crate::system::{Revision, Seen};
 use crate::views::{Preview, PreviewCtx, PreviewState, View};
-use crate::window::{Effect, theme_label};
+use crate::window::{Command, Effect, theme_label};
 use crate::workspace::paths;
 
 pub(crate) static PREVIEW: Preview = Preview {
@@ -117,6 +118,7 @@ fn label(setting: &Setting, value: &Value) -> String {
     match (setting.kind, value) {
         (Type::Switch, Value::Bool(on)) => if *on { "On" } else { "Off" }.into(),
         (Type::Path, Value::Null) => LOGIN_SHELL.into(),
+        (Type::Folders, value) => folder_count(value),
         (Type::Theme, Value::String(name)) => theme_label(name),
         (Type::Choice(_), value) => {
             let mut choices = setting.kind.choices().into_iter();
@@ -131,7 +133,8 @@ fn label(setting: &Setting, value: &Value) -> String {
 
 /// Draws the control that edits the value of `setting`, and returns a new value once one is picked or typed.
 ///
-/// The value is none where a field is emptied, so that the key goes.
+/// - The value is none where a field is emptied, so that the key goes.
+/// - A list is given back as it is, for the code to edit, and one that is not set as [`search_path::BUILTIN`].
 fn control(ui: &mut Ui, setting: &Setting, value: &Value, is_set: bool) -> Option<Option<Value>> {
     match setting.kind {
         Type::Switch => {
@@ -151,6 +154,13 @@ fn control(ui: &mut Ui, setting: &Setting, value: &Value, is_set: bool) -> Optio
             let picked = ui::button::choice(ui, &setting.path(), (&labels, &other), &mut selected);
             let picked = picked.changed() && Some(selected) != at;
             picked.then(|| choices.into_iter().nth(selected).map(|(_, choice)| choice))
+        }
+        Type::Folders => {
+            let folders = table::value(ui, &label(setting, value), is_set, false);
+            let clicked = folders.clicked();
+            ui::note(folders, "Edit as code");
+            let value = if is_set { value.clone() } else { vec![search_path::BUILTIN].into() };
+            clicked.then_some(Some(value))
         }
         Type::Count => {
             let typed = table::typed(ui, &value.to_string(), is_set)?;
@@ -245,7 +255,11 @@ impl PreviewState for PreferencesTable {
         });
         match change {
             Some(Change::Setting(setting, value)) => {
-                edit(&mut ctx, |file| write(file, setting, value))
+                let edits_code = setting.kind == Type::Folders && value.is_some();
+                edit(&mut ctx, |file| write(file, setting, value));
+                if edits_code {
+                    return vec![Effect::Command(Command::ShowCode)];
+                }
             }
             Some(Change::Forget(list, path)) => {
                 edit(&mut ctx, |file| forget(file, list, &path));

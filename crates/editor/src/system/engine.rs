@@ -39,7 +39,7 @@ impl Engine {
     pub(crate) fn here() -> Option<Engine> {
         let set = |name| std::env::var_os(name).is_some_and(|value| !value.is_empty());
         Engine::find(
-            std::env::var_os("PATH").as_deref(),
+            crate::system::search_path::path().as_deref(),
             (set("DOCKER_HOST"), set("CONTAINER_HOST")),
         )
     }

@@ -22,7 +22,7 @@ use crate::testing::window;
 use crate::testing::{
     FAKE, app, char_pos, click_on, code_text, colors, completing, dot_and_pick, draw_until, folder,
     frames, keyed, logged, opened, opened_in, retype, selection, sent, serve, served, soon,
-    text_edit, until, within,
+    text_edit, until, with_settings, within,
 };
 use crate::window::{On, Root, Scope};
 use crate::workspace::paths;
@@ -321,8 +321,9 @@ fn a_formatter_that_fails_is_named_by_its_program_and_not_by_its_path() {
     opened(&screen, &mut app, "a.py");
     retype(&mut app.text("a.py"), "x=2\n");
     app.window.tabs.save(&screen.ctx, &app.at("a.py"));
-    let short = |w: &str| w.ends_with(": `ruff` exited with 3");
-    draw_until(&screen, &mut app, |shot| shot.texts().iter().any(|w| short(w)));
+    draw_until(&screen, &mut app, |shot| {
+        shot.has("Saved `a.py` without formatting") && shot.has("`ruff` exited with 3")
+    });
 }
 
 #[test]
@@ -902,7 +903,8 @@ fn a_server_that_formats_too_slowly_leaves_the_file_saved_as_it_is_and_says_why(
     // The toast comes as the formatting gives up, and the write that it starts ends a frame or more after.
     soon(|| {
         let shot = screen.draw(Vec::new(), |ui| app.draw(ui));
-        shot.starts("Saved without formatting") && !app.tabs.doc(&app.at("a.py")).unwrap().dirty()
+        shot.has("Saved `a.py` without formatting")
+            && !app.tabs.doc(&app.at("a.py")).unwrap().dirty()
     });
     // The server never answers, so only the format limit ends the wait, and the rest is slack for a loaded machine.
     assert!(start.elapsed() < Duration::from_secs(30));
@@ -933,7 +935,7 @@ fn automatic_asks_the_server_and_falls_back_to_the_kinds_command_where_the_serve
     assert_eq!(logged(&log, "textDocument/formatting").len(), 1, "Automatic asks the server first");
     assert_eq!(read(), "fn main() {\n    let x = 1;\n}\n");
     save(&mut app, "fn main(){let x=;}\n");
-    draw_until(&screen, &mut app, |shot| shot.starts("Saved without formatting"));
+    draw_until(&screen, &mut app, |shot| shot.has("Saved `a.rs` without formatting"));
     clean(&screen, &mut app, "a.rs");
     assert_eq!(read(), "fn main(){let x=;}\n");
     // The server picked alone leaves the file as it is where it refuses.
@@ -948,6 +950,120 @@ fn automatic_asks_the_server_and_falls_back_to_the_kinds_command_where_the_serve
     clean(&screen, &mut app, "a.rs");
     assert_eq!(logged(&log, "textDocument/formatting").len(), requests);
     assert_eq!(read(), "fn main() {\n    let z = 1;\n}\n");
+}
+
+#[test]
+fn format_code_formats_the_text_as_one_step_of_the_history_without_a_save() {
+    let formats = r#"{"documentFormattingProvider": true}"#;
+    let (screen, mut app, _) = served("x=1\n", "format", formats);
+    let path = app.at("a.py");
+    app.run_command(&screen.ctx, crate::window::Command::FormatCode, On::Shown);
+    until(&screen, &mut app, |app| app.tabs.doc(&path).unwrap().text() == "x = 1\n");
+    assert!(app.tabs.doc(&path).unwrap().dirty() && !app.tabs.doc(&path).unwrap().writing());
+    assert_eq!(std::fs::read_to_string(app.root().join("a.py")).unwrap(), "x=1\n");
+    app.text("a.py").undo(false);
+    assert_eq!(app.tabs.doc(&path).unwrap().text(), "x=1\n");
+}
+
+#[test]
+fn format_code_reports_a_formatter_that_is_not_installed_and_a_save_does_not() {
+    let (screen, mut app) = opened_in("absent-formatter", &[("a.css", "a{}\n")], "a.css");
+    let command = r#"{"command": ["editor-no-such-program"]}"#;
+    let language = r#"{"formatters": ["absent"], "formatter": "absent"}"#;
+    let files = [("formatters/absent.json", command), ("languages/css.json", language)];
+    with_settings(&screen, &mut app, &files);
+    let css = app.at("a.css");
+    until(&screen, &mut app, |app| app.shared.settings.format_on_save(&app.window.scope(&css)));
+    retype(&mut app.text("a.css"), "b{}\n");
+    app.window.tabs.save(&screen.ctx, &css);
+    clean(&screen, &mut app, "a.css");
+    assert_eq!(std::fs::read_to_string(app.root().join("a.css")).unwrap(), "b{}\n");
+    let shot = frames(&screen, &mut app, vec![Vec::new()]);
+    assert!(!shot.has("Saved `a.css` without formatting"), "{shot:?}");
+    app.run_command(&screen.ctx, crate::window::Command::FormatCode, On::Shown);
+    draw_until(&screen, &mut app, |shot| {
+        shot.has("Could not format `a.css`")
+            && shot.has("`editor-no-such-program` is not installed")
+    });
+}
+
+#[test]
+fn a_component_that_rustup_offers_to_add_is_not_installed() {
+    let why = "`rustfmt` exited with 1: help: run `rustup component add rustfmt` to install it";
+    assert!(super::missing(why));
+    assert!(!super::missing("`rustfmt` exited with 1: error: expected expression, found `;`"));
+}
+
+#[cfg(unix)]
+fn write_program(folder: &Path, name: &str, script: &str) {
+    let file = folder.join(name);
+    std::fs::write(&file, script).unwrap();
+    std::fs::set_permissions(&file, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn a_formatter_in_a_folder_of_the_search_path_runs_with_that_folder_on_its_own_path() {
+    let bin = folder("search-path-bin", &[]);
+    write_program(&bin, "upper", "#!/bin/sh\nexec upper-inner\n");
+    write_program(&bin, "upper-inner", "#!/bin/sh\nexec tr a-z A-Z\n");
+    let (screen, mut app) = opened_in("search-path", &[("a.css", "a{}\n")], "a.css");
+    // macOS checks a new program before its first run, which can take longer than a person waits.
+    app.shared.limits.interactive = Duration::from_secs(60);
+    let main = json!({"tools": {"path": [bin]}}).to_string();
+    let language = r#"{"formatters": ["upper"], "formatter": "upper"}"#;
+    let files = [
+        ("preferences.json", main.as_str()),
+        ("formatters/upper.json", r#"{"command": ["upper"]}"#),
+        ("languages/css.json", language),
+    ];
+    with_settings(&screen, &mut app, &files);
+    let css = app.at("a.css");
+    until(&screen, &mut app, |app| app.shared.settings.format_on_save(&app.window.scope(&css)));
+    app.run_command(&screen.ctx, crate::window::Command::FormatCode, On::Shown);
+    within(Duration::from_secs(60), || {
+        screen.draw(Vec::new(), |ui| app.draw(ui));
+        app.tabs.doc(&css).unwrap().text() == "A{}\n"
+    });
+}
+
+#[cfg(unix)]
+#[test]
+fn a_folder_added_to_the_search_path_starts_the_server_that_was_missing() {
+    let bin = folder("search-path-server", &[]);
+    write_program(&bin, "late-ls", "#!/bin/sh\nexec cat > \"$0.log\"\n");
+    let (screen, mut app) = opened_in("search-path-late", &[("a.css", "a{}\n")], "a.css");
+    let language = r#"{"servers": ["late-ls"], "server": "late-ls"}"#;
+    let files =
+        [("servers/late-ls.json", r#"{"command": ["late-ls"]}"#), ("languages/css.json", language)];
+    with_settings(&screen, &mut app, &files);
+    draw_until(&screen, &mut app, |shot| shot.has("late-ls not installed"));
+    let main = json!({"tools": {"path": ["...", bin]}}).to_string();
+    std::fs::write(crate::testing::settings_path("preferences.json"), main).unwrap();
+    app.shared.settings.store.refresh();
+    let log = bin.join("late-ls.log");
+    within(Duration::from_secs(60), || {
+        screen.draw(Vec::new(), |ui| app.draw(ui));
+        std::fs::read_to_string(&log).is_ok_and(|text| text.contains("initialize"))
+    });
+}
+
+#[test]
+fn format_code_says_that_the_server_picked_does_not_format() {
+    let (screen, mut app, _) = served("x=1\n", "listen", "{}");
+    let scope = app.window.scope(&app.at("a.py"));
+    app.shared.settings.choose_formatter(&scope, &LANGUAGE_SERVER);
+    app.run_command(&screen.ctx, crate::window::Command::FormatCode, On::Shown);
+    draw_until(&screen, &mut app, |shot| {
+        shot.has("Could not format `a.py`") && shot.has("`ty` does not format this file")
+    });
+}
+
+#[test]
+fn format_code_asks_for_a_formatter_where_none_is_picked() {
+    let (screen, mut app) = opened_in("no-formatter", &[("a.swift", "let x = 1\n")], "a.swift");
+    app.run_command(&screen.ctx, crate::window::Command::FormatCode, On::Shown);
+    draw_until(&screen, &mut app, |shot| shot.has("Select a formatter"));
 }
 
 #[test]

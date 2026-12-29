@@ -40,8 +40,10 @@ pub(crate) struct LanguageServers {
     pub(super) outside: HashMap<FilePath, ServerId>,
     /// Why the last save of each kind's files was not formatted, said once until a save of that kind is formatted.
     pub(super) unformatted: HashMap<Kind, String>,
-    /// The formatting that a save of each text waits on.
-    pub(super) formatting: HashMap<DocId, format::Saving>,
+    /// The `PATH` that the servers' programs were last looked for on.
+    search_path: Seen<Option<std::ffi::OsString>>,
+    /// The formatting of each text that is under way.
+    pub(super) formatting: HashMap<DocId, format::FormatJob>,
     /// The rename of a name that is under way.
     pub(super) renaming: Option<rename::Renaming>,
     pub(super) hover: hover::Hover,
@@ -359,7 +361,16 @@ impl LanguageServers {
     }
 
     /// Starts again each server whose row changed, such as by an edit of its command.
+    ///
+    /// A change of the folders that are searched starts each server again whose program was missing.
     fn respec(&mut self) {
+        // The first frame has no server yet, and so does not build the path.
+        if self.servers.is_empty() {
+            return;
+        }
+        if self.search_path.changed(crate::system::search_path::path()) {
+            self.servers.values_mut().for_each(Server::search_again);
+        }
         for server in self.servers.values_mut() {
             let current = crate::filetype::overlay::server(server.program());
             if let Some(spec) = current.filter(|spec| !spec.same(server.spec())) {
@@ -650,7 +661,7 @@ impl LanguageServers {
 impl Extension for LanguageServers {
     /// Closes each document that `tabs` no longer has open in its server.
     ///
-    /// The diagnostics at the document's path and the formatting that its save waits on go too.
+    /// The diagnostics at the document's path and the formatting of its text go too.
     fn reconcile(&mut self, window: &mut Window) {
         let (tabs, diagnostics) = (&window.tabs, &mut window.diagnostics);
         if !self.reconciled.changed(tabs.revision()) {

@@ -40,7 +40,7 @@ pub(crate) fn find(path: Option<&OsStr>, lock: Option<&str>) -> Option<&'static 
 /// The program for the module in `dir`.
 pub(crate) fn here(dir: &Path) -> Option<&'static str> {
     let lock = std::fs::read_to_string(dir.join(".terraform.lock.hcl")).ok();
-    find(std::env::var_os("PATH").as_deref(), lock.as_deref())
+    find(crate::system::search_path::path().as_deref(), lock.as_deref())
 }
 
 /// Why a plan cannot run.

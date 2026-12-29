@@ -1,6 +1,6 @@
 //! The choices that a person makes.
 //!
-//!   - `preferences.json` has the look of every window and the trust given to files.
+//!   - `preferences.json` has the look of every window, the trust given to files and the folders of tools.
 //!   - `keyboard.json` has the keys of commands.
 //!   - `decorations.json` has the choices of how the editor draws, apart from its colors.
 //!   - `themes/`, `servers/`, `formatters/` and `languages/` have one file for each row, named by its [`stem`].
@@ -17,8 +17,8 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::jsonc;
 use super::state::{Saved, locked, update};
+use super::{jsonc, search_path};
 use crate::workspace::FilePath;
 
 pub const PREFERENCES: &str = "preferences.json";
@@ -93,6 +93,7 @@ pub struct Preferences {
     pub view: View,
     pub trust: Trusted,
     pub terminal: Terminal,
+    pub tools: Tools,
     pub suppress: Suppress,
     /// The keys of each command.
     pub keyboard: BTreeMap<String, Keys>,
@@ -144,6 +145,7 @@ pub struct Main {
     view: View,
     trust: Trusted,
     terminal: Terminal,
+    tools: Tools,
     suppress: Suppress,
 }
 
@@ -173,6 +175,22 @@ impl Default for View {
             sidebar_tabs: false,
             theme,
         }
+    }
+}
+
+/// The choices for the programs that the editor runs, such as language servers and formatters.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Tools {
+    /// The folders that are searched besides the inherited `PATH`, in order.
+    ///
+    /// [`search_path::BUILTIN`] stands for the builtin entries and [`search_path::INHERITED`] for the `PATH`.
+    pub path: Vec<String>,
+}
+
+impl Default for Tools {
+    fn default() -> Tools {
+        Tools { path: search_path::builtin().map(String::from).collect() }
     }
 }
 
@@ -703,6 +721,7 @@ impl Saved for Preferences {
             view: main.view,
             trust: main.trust,
             terminal: main.terminal,
+            tools: main.tools,
             suppress: main.suppress,
             keyboard: files.one(KEYBOARD).unwrap_or_default(),
             decorations: files.one(DECORATIONS).unwrap_or_default(),

@@ -25,6 +25,7 @@ pub(crate) mod pty;
 pub(crate) mod pty;
 pub(crate) mod restart;
 pub(crate) mod revision;
+pub(crate) mod search_path;
 pub(crate) mod season;
 pub(crate) mod shells;
 pub(crate) mod state;

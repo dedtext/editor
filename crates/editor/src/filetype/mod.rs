@@ -793,6 +793,11 @@ impl Kind {
         self.formatters().into_iter().take_while(before).find(command)
     }
 
+    /// Whether a language server or a formatter is known for this kind.
+    pub fn has_tools(self) -> bool {
+        self.formats() || !self.servers().is_empty()
+    }
+
     /// Whether a save of this kind formats the file at all.
     pub fn formats(self) -> bool {
         let custom = overlay::row(self, |row| !row.formatters.is_empty());
@@ -816,12 +821,12 @@ impl Kind {
         };
         let command: Vec<String> = command.iter().map(|word| word.replace(FILE, &file)).collect();
         let command: Vec<&str> = command.iter().map(String::as_str).collect();
-        Some(self.resolve(place, &command, std::env::var_os("PATH").as_deref()))
+        Some(self.resolve(place, &command, crate::system::search_path::path().as_deref()))
     }
 
     /// Locates the program `name` from the [`Kind::bins`] of `place` or else the `PATH`, and else falls back to `name`.
     pub fn program(self, place: (&Path, Option<&Path>), name: &str) -> String {
-        self.resolve(place, &[name], std::env::var_os("PATH").as_deref()).remove(0)
+        self.resolve(place, &[name], crate::system::search_path::path().as_deref()).remove(0)
     }
 
     /// Resolves the program of `command` from the folders of programs.

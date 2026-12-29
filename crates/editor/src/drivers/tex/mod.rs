@@ -50,7 +50,7 @@ fn here() -> Vec<&'static str> {
     match &*found {
         Some((at, tools)) if at.elapsed() < FRESH => tools.clone(),
         _ => {
-            let tools = installed(&TOOLS, std::env::var_os("PATH").as_deref());
+            let tools = installed(&TOOLS, crate::system::search_path::path().as_deref());
             *found = Some((Instant::now(), tools.clone()));
             tools
         }

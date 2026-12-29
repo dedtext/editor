@@ -20,8 +20,8 @@ use crate::system::preferences::{
     self, Language, NO_SERVER, Preference, Preferences, Problem, SYSTEM_THEME,
 };
 use crate::system::state::Store;
-use crate::system::work;
-use crate::system::{Revision, Seen};
+use crate::system::work::{self, Work};
+use crate::system::{Revision, Seen, search_path};
 use crate::window::background_cache::BackgroundCache;
 use crate::window::drafts::Drafts;
 use crate::workspace::FilePath;
@@ -67,6 +67,8 @@ pub(crate) struct Settings {
     implied: BackgroundCache<(PathBuf, Kind), Language>,
     /// The contexts in each project, by the kind, the project's folder and the folder of a module where they differ by it.
     contexts: BackgroundCache<(Kind, PathBuf, PathBuf), Contexts>,
+    /// The read of the system's folders of programs. Servers wait for it.
+    system_path: Option<Work<()>>,
     /// The revision of the tabs whose files were last listed to detect their tools.
     tabs_seen: Seen<Revision>,
     /// Whether a context was picked since the tools were last detected.
@@ -218,6 +220,7 @@ impl Settings {
             unsaved_theme: None,
             implied: BackgroundCache::default(),
             contexts: BackgroundCache::default(),
+            system_path: None,
             tabs_seen: Seen::default(),
             picked: false,
             watched: Seen::default(),
@@ -238,9 +241,16 @@ impl Settings {
 
     /// Whether the tools of `path` wait until those of its project are detected.
     ///
-    /// A server that reads its context at launch also waits until the contexts are found.
+    /// - A server that reads its context at launch also waits until the contexts are found.
+    /// - Every server waits until the system's folders of programs are read.
     pub(crate) fn waits(&self, scope: &Scope, path: &str) -> bool {
-        let (Some(kind), Some(_)) = (scope.kind, &scope.folder) else { return false };
+        let Some(kind) = scope.kind else { return false };
+        if !search_path::ready() && kind.has_tools() {
+            return true;
+        }
+        if scope.folder.is_none() {
+            return false;
+        }
         let launches = kind.filetype().context.is_some_and(|context| context.launch.is_some());
         self.implied(scope).is_none() || (launches && self.contexts_for(scope, path).is_none())
     }
@@ -259,6 +269,10 @@ impl Settings {
     ) {
         let again = again || std::mem::take(&mut self.picked) || touched.contains("");
         for (scope, path) in files {
+            if !search_path::ready() && scope.kind.is_some_and(Kind::has_tools) {
+                let read = search_path::read_once(ctx);
+                self.system_path = read.or(self.system_path.take());
+            }
             let picked = self.choice_of(&scope, |l| l.context.clone());
             let (Some(kind), Some(folder)) = (scope.kind, scope.folder) else { continue };
             // A change in the project's folder, below it or above it, as in a workspace's, detects them again.

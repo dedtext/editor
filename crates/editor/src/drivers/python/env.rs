@@ -80,7 +80,7 @@ fn find(folder: &Path, _: &Path) -> Contexts {
     let installs = match cfg!(test) {
         true => Installs::default(),
         false => {
-            let path = std::env::var_os("PATH");
+            let path = crate::system::search_path::path();
             Installs::new(
                 Path::new("/"),
                 path.as_deref(),
@@ -510,7 +510,7 @@ fn version(env: &Path) -> Option<String> {
 ///
 /// A virtual environment is named by `VIRTUAL_ENV` and a conda one by `CONDA_PREFIX`, as each tool expects.
 fn launch(env: &Path) -> Launch {
-    launch_on(env, &std::env::var_os("PATH").unwrap_or_default())
+    launch_on(env, &crate::system::search_path::path().unwrap_or_default())
 }
 
 /// Runs a process in `env` where the editor's `PATH` is `path`.
