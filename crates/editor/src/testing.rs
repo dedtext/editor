@@ -749,6 +749,9 @@ const SETTLE_REAL: Duration = Duration::from_secs(3);
 /// The most real time that [`idle_activity`] spends on settling a window, however long its work runs.
 const MOST_SETTLE: Duration = Duration::from_secs(60);
 
+/// The most real time that [`idle_activity`] waits for the watcher to pass on the changes in one folder.
+const MOST_FLUSH: Duration = Duration::from_secs(20);
+
 /// The span of idle time over which [`idle_activity`] counts the frames that the window requests.
 const SPAN: f64 = 60.0;
 
@@ -828,10 +831,19 @@ fn waker() -> String {
 ///     Work that has a deadline is waited for until it ends, however slow the machine is.
 ///     It gives up once both [`SETTLE`] on the clock and [`SETTLE_REAL`] of real time pass without such work, or after
 ///     [`MOST_SETTLE`].
+///     Once the window is quiet, the watcher passes on every earlier change to the folders, and the window settles again.
 ///   - It then counts the frames that the window asks for in [`SPAN`].
 ///   - Last it waits `watch` of real time without drawing, and counts each request for a frame from another thread.
 pub(crate) fn idle_activity_for(screen: &Screen, app: &mut Root, watch: Duration) -> IdleActivity {
     use std::sync::{Arc, Mutex};
+    let (watcher, folders) = (app.extensions.tree.watcher.clone(), app.window.folders.clone());
+    let touched = Arc::clone(&app.extensions.tree.touched);
+    let flush = || {
+        for folder in folders.iter().filter(|folder| watcher.flush(folder, MOST_FLUSH)) {
+            // A walk that ran meanwhile may have listed the marker, so the folder is read again.
+            work::lock(&touched).insert(FilePath::from(folder).to_string());
+        }
+    };
     let frame = std::thread::current().id();
     let wakes = Arc::new(Mutex::new(Wakes { frame, counting: false, causes: Vec::new() }));
     let woken = Arc::clone(&wakes);
@@ -863,6 +875,7 @@ pub(crate) fn idle_activity_for(screen: &Screen, app: &mut Root, watch: Duration
     let began = Instant::now();
     let (mut start, mut real) = (time, began);
     let mut delay = frame(time).0;
+    let mut flushed = false;
     while began.elapsed() < MOST_SETTLE {
         // Work wakes the window before it stops running, so `running` is read before `woken` to not miss its end.
         let busy = running();
@@ -880,8 +893,13 @@ pub(crate) fn idle_activity_for(screen: &Screen, app: &mut Root, watch: Duration
             }
             let unfinished = running();
             if !woken() {
-                activity.settled = !unfinished;
-                break;
+                if flushed || unfinished {
+                    activity.settled = !unfinished;
+                    break;
+                }
+                flush();
+                flushed = true;
+                (start, real) = (time, Instant::now());
             }
             REFRESH
         } else {

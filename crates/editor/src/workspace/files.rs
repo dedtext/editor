@@ -632,6 +632,7 @@ pub(crate) fn unchanged(
 ///
 /// FSEvents does not connect a process to the `fseventsd` that launchd starts again after one dies. Its streams then
 /// stay silent without an error, so the watcher fails when the daemon dies.
+#[cfg_attr(test, derive(Clone))]
 pub struct Watcher {
     requests: std::sync::mpsc::Sender<(std::path::PathBuf, bool)>,
     /// Why the watcher could not start.
@@ -640,7 +641,16 @@ pub struct Watcher {
     errors: Arc<Mutex<Vec<String>>>,
     /// The requests that the thread has not ended, including the touch after a watch starts.
     backlog: Arc<std::sync::atomic::AtomicUsize>,
+    /// The names of the test markers that the watcher has seen, or none where its thread never started.
+    #[cfg(test)]
+    test_markers_seen: Option<Arc<Mutex<BTreeSet<String>>>>,
 }
+
+/// The start of the name of a file that a test writes to learn when the watcher has passed on every earlier change.
+///
+/// The watcher does not pass on a change to a marker.
+#[cfg(test)]
+const TEST_MARKER: &str = ".ded-test-marker-";
 
 /// A watcher whose thread never started.
 impl Default for Watcher {
@@ -651,6 +661,8 @@ impl Default for Watcher {
             failure: Arc::default(),
             errors: Arc::default(),
             backlog: Arc::default(),
+            #[cfg(test)]
+            test_markers_seen: None,
         }
     }
 }
@@ -672,6 +684,40 @@ impl Watcher {
     #[cfg(test)]
     pub fn is_idle(&self) -> bool {
         self.backlog.load(std::sync::atomic::Ordering::Acquire) == 0 || self.failure().is_some()
+    }
+
+    /// Waits until the watcher passes on every earlier change in `folder`, and returns whether it did by `limit`.
+    ///
+    /// The marker is written again until it is seen, because macOS drops some changes in a new folder.
+    #[cfg(test)]
+    pub fn flush(&self, folder: &Path, limit: std::time::Duration) -> bool {
+        use std::time::{Duration, Instant};
+        static COUNT: AtomicUsize = AtomicUsize::new(0);
+        let began = Instant::now();
+        let wait = |until: Duration, done: &dyn Fn() -> bool| {
+            while !done() && began.elapsed() < until {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            done()
+        };
+        let Some(test_markers_seen) = &self.test_markers_seen else { return false };
+        if !wait(limit, &|| self.is_idle()) {
+            return false;
+        }
+        while began.elapsed() < limit && self.failure().is_none() {
+            let name = format!("{TEST_MARKER}{}", COUNT.fetch_add(1, Ordering::Relaxed));
+            let marker = folder.join(&name);
+            if std::fs::write(&marker, "").is_err() {
+                return false;
+            }
+            let until = limit.min(began.elapsed() + Duration::from_secs(1));
+            let seen = wait(until, &|| work::lock(test_markers_seen).contains(&name));
+            _ = std::fs::remove_file(&marker);
+            if seen {
+                return true;
+            }
+        }
+        false
     }
 
     /// Why the watcher could not start, when the workspace is walked every few seconds instead.
@@ -712,11 +758,15 @@ pub fn watch(interests: Vec<Interest>, changed: impl Fn() + Send + Sync + 'stati
     let (requests, received) = std::sync::mpsc::channel::<(std::path::PathBuf, bool)>();
     let (failure, errors) = (Arc::default(), Arc::default());
     let backlog = Arc::<std::sync::atomic::AtomicUsize>::default();
+    #[cfg(test)]
+    let test_markers_seen = Arc::<Mutex<BTreeSet<String>>>::default();
     let watcher = Watcher {
         requests,
         failure: Arc::clone(&failure),
         errors: Arc::clone(&errors),
         backlog: Arc::clone(&backlog),
+        #[cfg(test)]
+        test_markers_seen: Some(Arc::clone(&test_markers_seen)),
     };
     let (changed, interests) = (Arc::new(changed), Arc::new(interests));
     let touch = {
@@ -744,6 +794,16 @@ pub fn watch(interests: Vec<Interest>, changed: impl Fn() + Send + Sync + 'stati
             // inotify reports each read of a file or a folder, which the walk itself makes.
             if event.as_ref().is_ok_and(|event| event.kind.is_access()) {
                 return;
+            }
+            #[cfg(test)]
+            if let Ok(event) = &event {
+                let names = event.paths.iter().filter_map(|path| path.file_name()?.to_str());
+                let seen: Vec<_> =
+                    names.filter(|n| n.starts_with(TEST_MARKER)).map(String::from).collect();
+                if !seen.is_empty() {
+                    work::lock(&test_markers_seen).extend(seen);
+                    return;
+                }
             }
             let folders: Vec<String> = match &event {
                 Ok(event) => folders(event),

@@ -18,6 +18,7 @@
 
 use crate::system::work::Work;
 use crate::workspace::{FilePath, folders, paths};
+use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
@@ -155,12 +156,14 @@ pub enum TintChoice {
 impl History {
     /// The hue that the workspace of the first folder `folder` would be given.
     ///
-    /// It is the first of [`ui::Hue::TINTS`] that the fewest other workspaces have.
+    /// It is the first of [`ui::Hue::TINTS`] that no other workspace has. Once each hue is taken, it is the hue whose
+    /// latest workspace is the oldest, so that workspaces in use together differ.
     pub fn free_hue(&self, folder: &Path) -> ui::Hue {
-        let others = self.tints.iter().filter(|(other, _)| *other != folder);
-        let hues: Vec<ui::Hue> = others.filter_map(|(_, tint)| tint.hue()).collect();
-        let uses = |hue: &ui::Hue| hues.iter().filter(|h| *h == hue).count();
-        ui::Hue::TINTS.into_iter().min_by_key(uses).unwrap_or(ui::Hue::Blue)
+        let others = self.workspaces.iter().filter_map(|w| w.first()).filter(|f| *f != folder);
+        let hues: Vec<Option<ui::Hue>> =
+            others.map(|other| self.tints.get(other).copied().and_then(Tint::hue)).collect();
+        let age = |hue: &ui::Hue| hues.iter().position(|h| *h == Some(*hue)).unwrap_or(usize::MAX);
+        ui::Hue::TINTS.into_iter().min_by_key(|hue| Reverse(age(hue))).unwrap_or(ui::Hue::Blue)
     }
 
     /// The windows that Reopen Closed Window brings back at once.
@@ -1163,6 +1166,21 @@ mod tests {
         assert_eq!((hue(&history, "/web"), hue(&history, "/site")), (None, Some(ui::Hue::Green)));
         history.apply(&Event::Clear);
         assert!(history.tints.is_empty());
+    }
+
+    #[test]
+    fn a_workspace_takes_the_hue_of_the_oldest_one_once_each_hue_is_taken() {
+        let mut history = History::default();
+        let mut give = |folder: String| {
+            history.apply(&Event::OpenedWorkspace(vec![folder.clone().into()]));
+            history.apply(&Event::Tint(folder.clone().into()));
+            history.tints[Path::new(&folder)].hue().unwrap()
+        };
+        let hues: Vec<ui::Hue> = (0..9).map(|at| give(format!("/w{at}"))).collect();
+        assert_eq!(hues[..7], ui::Hue::TINTS);
+        assert_eq!(hues[7..], ui::Hue::TINTS[..2]);
+        give("/w2".into());
+        assert_eq!(give("/new".into()), ui::Hue::TINTS[3]);
     }
 
     #[test]
