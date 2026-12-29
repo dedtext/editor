@@ -600,6 +600,12 @@ pub enum Preference {
         kind: String,
         folder: PathBuf,
     },
+    /// Moves the choices for the folder `from` to `to`, for the kind whose file has the stem `kind`.
+    MoveFolder {
+        kind: String,
+        from: PathBuf,
+        to: PathBuf,
+    },
     TrustFile(String),
     TrustFolder(PathBuf),
     ForgetFile(String),
@@ -640,7 +646,8 @@ impl Preference {
             Preference::Language { kind, .. }
             | Preference::Servers { kind, .. }
             | Preference::Formatters { kind, .. }
-            | Preference::ForgetContext { kind, .. } => Some(kind),
+            | Preference::ForgetContext { kind, .. }
+            | Preference::MoveFolder { kind, .. } => Some(kind),
             _ => None,
         }
     }
@@ -652,6 +659,11 @@ impl Preference {
             Preference::Formatters { formatters, .. } => file.formatters = Some(formatters.clone()),
             Preference::ForgetContext { folder, .. } => {
                 file.folders.get_mut(folder).into_iter().for_each(|choices| choices.context = None);
+            }
+            Preference::MoveFolder { from, to, .. } => {
+                if let Some(choices) = file.folders.remove(from) {
+                    file.folders.insert(to.clone(), choices);
+                }
             }
             _ => {}
         }
@@ -911,6 +923,17 @@ mod tests {
         assert_eq!(read(r#"{"option_as_meta": false}"#), OptionAsMeta::Neither);
         assert_eq!(read("{}"), OptionAsMeta::Neither);
         assert!(OptionAsMeta::Right.sends(false) && !OptionAsMeta::Right.sends(true));
+    }
+
+    #[test]
+    fn a_renamed_folder_keeps_its_own_server() {
+        let mut preferences = Preferences::default();
+        preferences.apply(&pick(folder("/a"), "ty"));
+        preferences.apply(&pick(folder("/b"), "pyright"));
+        let [from, to] = ["/a", "/c"].map(PathBuf::from);
+        preferences.apply(&Preference::MoveFolder { kind: "python".into(), from, to });
+        assert_eq!(server(&preferences, Some(Path::new("/c"))).as_deref(), Some("ty"));
+        assert_eq!(server(&preferences, Some(Path::new("/a"))).as_deref(), Some("pyright"));
     }
 
     #[test]

@@ -17,6 +17,7 @@ use crate::window::{Effect, Extension, Paths, Shared, Tabs, Window, thousands};
 use crate::workspace::FilePath;
 use crate::workspace::file_watch::FileWatcher;
 use crate::workspace::files::{self, Folder, Listing};
+use crate::workspace::handle::{Change, FolderHandle};
 use crate::workspace::{folders, paths};
 
 /// The fewest seconds between walks of a folder that cannot be watched.
@@ -128,6 +129,12 @@ pub(crate) struct FileTree {
     pub(crate) skeleton: Skeleton,
     /// The folder's watcher.
     pub(crate) watcher: files::Watcher,
+    /// The handle of each folder of the workspace.
+    pub(crate) handles: BTreeMap<PathBuf, Arc<FolderHandle>>,
+    /// The running check for folders of the workspace that another program renamed.
+    pub(crate) handle_check: Option<Work<(PathBuf, Change)>>,
+    /// Whether a folder of the workspace may have been renamed since the last check began.
+    pub(crate) handle_check_due: bool,
     /// Whether the next walk lists every folder without first checking the folders of `folders_to_check`.
     pub(crate) stirred: bool,
     /// The walked folders where the watcher saw a change since the last walk started.
@@ -211,6 +218,11 @@ impl FileTree {
             }
         }
         disk_changes.extend(touched.iter().cloned());
+        let back = ctx.input(|i| i.events.contains(&egui::Event::WindowFocused(true)));
+        // The watcher touches the empty folder once it fails, and then no longer reports a rename.
+        self.handle_check_due |= back
+            || touched.contains("")
+            || folders.iter().any(|folder| touched.contains(&*FilePath::from(folder)));
         let shown = &*tabs;
         self.stir(touched, |folder| shown.iter().any(|t| paths::parent(t.path()) == folder));
         let unseen = {
@@ -672,9 +684,70 @@ impl FileTree {
         self.revealing = Some(path);
     }
 
+    /// Opens a handle that finds the workspace folder `folder` again after a rename.
+    pub(crate) fn track(&mut self, folder: &Path) {
+        if let Some(handle) = FolderHandle::open(folder) {
+            self.handles.insert(folder.to_path_buf(), Arc::new(handle));
+        }
+    }
+
+    /// Collects the old and the new path of each workspace folder that another program renamed.
+    ///
+    /// The check runs off the frame, and only after a change to one of the folders or once the window comes to the front.
+    pub(crate) fn find_moved(&mut self, ctx: &egui::Context) -> Vec<(PathBuf, PathBuf)> {
+        let mut moved = Vec::new();
+        for (folder, change) in work::poll(&mut self.handle_check).0 {
+            match change {
+                Change::Moved(to) => moved.push((folder, to)),
+                Change::Replaced(handle) => {
+                    if let Some(old) = self.handles.get_mut(&folder) {
+                        *old = handle;
+                    }
+                }
+            }
+        }
+        if self.handle_check.is_none() && std::mem::take(&mut self.handle_check_due) {
+            let handles = self.handles.clone();
+            self.handle_check = Some(Work::start(ctx, None, move |job| {
+                for (folder, handle) in handles {
+                    if let Some(change) = handle.check(&folder) {
+                        job.send((folder, change));
+                    }
+                }
+                Ok(())
+            }));
+        }
+        moved
+    }
+
+    /// Moves what the tree keeps of the workspace folders under `from` to `to`, so that the rows stay until the next walk.
+    ///
+    /// The open ignored folders are listed again.
+    pub(crate) fn relocate(&mut self, from: &str, to: &str, folders: &[PathBuf]) {
+        let inside = |p: &str| paths::under(p, from);
+        let moved = |p: String| paths::relocated(&p, from, to).unwrap_or(p);
+        self.layout.folded =
+            std::mem::take(&mut self.layout.folded).into_iter().map(moved).collect();
+        let scrolls = std::mem::take(&mut self.scrolls).into_iter();
+        self.scrolls = scrolls.map(|(folder, rows)| (moved(folder), rows)).collect();
+        self.open_ignored.retain(|p| !inside(p));
+        self.contents.retain(|p, _| !inside(p));
+        self.stale.retain(|p| !inside(p));
+        self.list_times.retain(|p, _| !inside(p));
+        self.listing.relocate(from, to);
+        let handles = std::mem::take(&mut self.handles).into_iter();
+        let handles = handles.map(|(folder, handle)| {
+            let moved = FilePath::from(&folder).relocated(from, to).map(PathBuf::from);
+            (moved.unwrap_or(folder), handle)
+        });
+        self.handles = handles.collect();
+        _ = self.merge_paths(folders);
+    }
+
     /// Forgets the workspace folder `path` and walks those that are left.
     pub(crate) fn forget_folder(&mut self, path: &str, folders: &[PathBuf]) {
         let inside = |p: &str| paths::under(p, path);
+        self.handles.remove(Path::new(path));
         self.layout.unfolded.retain(|p| !inside(p));
         self.layout.folded.remove(path);
         self.peek.relocate(|p| (!inside(p)).then(|| p.to_string()));

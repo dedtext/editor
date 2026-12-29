@@ -100,7 +100,7 @@ Controls
 - `tree::entry` draws a file tree's row with its marks and counts.
 - `tree::tab_row` draws an open tab's row in the sidebar, with its folder at the right and its unsaved dot.
 - `tree::entry_note` says under a folder's files what the tree leaves out, such as a count or why it cannot be read.
-- `tree::section` draws a workspace folder's header in a tree.
+- `tree::section` draws a workspace folder's header in a tree, and `tree::section_naming` edits its name in place.
 - `tree::changed` draws a row of the tree of changed files under a `tree::changed_section`, with a box that stages it.
 - `tree::branch` draws a row of a tree of values in columns under `tree::branch_heads`.
 - `tree::branch_more` counts the members of a `tree::branch` row that the tree leaves out.

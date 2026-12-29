@@ -10,7 +10,7 @@ use ignore::gitignore::{Gitignore, GitignoreBuilder};
 
 use crate::system::work;
 use crate::workspace::folders::Section;
-use crate::workspace::paths::{ancestors, inside, name, within};
+use crate::workspace::paths::{ancestors, inside, name, relocated, within};
 use crate::workspace::{FilePath, push_path};
 
 /// A folder of the tree.
@@ -87,6 +87,27 @@ impl Listing {
         let files = other.files.iter().map(|(p, ignored)| (absolute(p), *ignored));
         Arc::make_mut(&mut self.files).extend(files);
         self.excludes.extend(other.excludes);
+    }
+
+    /// Moves the paths under the folder `from` to `to`.
+    pub fn relocate(&mut self, from: &str, to: &str) {
+        let moved = |path: String| relocated(&path, from, to).unwrap_or(path);
+        let shared = |path: &mut Arc<str>| {
+            if let Some(moved) = relocated(path, from, to) {
+                *path = moved.into();
+            }
+        };
+        self.paths.iter_mut().for_each(shared);
+        self.paths.sort_unstable();
+        Arc::make_mut(&mut self.files).iter_mut().for_each(|(path, _)| shared(path));
+        for paths in [&mut self.ignored, &mut self.ignored_within, &mut self.pending] {
+            *paths = std::mem::take(paths).into_iter().map(moved).collect();
+        }
+        let unread = std::mem::take(&mut self.unread).into_iter();
+        self.unread = unread.map(|(path, why)| (moved(path), why)).collect();
+        let excludes = std::mem::take(&mut self.excludes).into_iter();
+        self.excludes =
+            excludes.map(|(file, at)| (file.relocated(from, to).unwrap_or(file), at)).collect();
     }
 
     /// Whether the walk entered `folder`. The path has no `/` at its end.
@@ -777,14 +798,18 @@ pub fn watch(interests: Vec<Interest>, changed: impl Fn() + Send + Sync + 'stati
         }
     };
     // A change to a folder's permissions is a change of the folder itself. Any other is of an entry in its parent.
+    // A folder that is renamed or removed counts as changed too, because the parent of a watched one is not watched.
     let folders = |event: &notify::Event| -> Vec<String> {
-        let is_metadata_change = matches!(event.kind, EventKind::Modify(ModifyKind::Metadata(_)));
+        let is_own_change = matches!(
+            event.kind,
+            EventKind::Modify(ModifyKind::Metadata(_) | ModifyKind::Name(_)) | EventKind::Remove(_)
+        );
         let paths = event.paths.iter();
         paths
             .flat_map(|path| {
                 let parent = FilePath::from(path.parent().unwrap_or(path)).to_string();
                 std::iter::once(parent)
-                    .chain(is_metadata_change.then(|| FilePath::from(path).to_string()))
+                    .chain(is_own_change.then(|| FilePath::from(path).to_string()))
             })
             .collect()
     };

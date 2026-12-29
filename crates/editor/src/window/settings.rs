@@ -357,6 +357,34 @@ impl Settings {
         self.picked = true;
     }
 
+    /// Moves the choices and the trust given to the files and folders under `from` to the same paths in `to`.
+    pub(crate) fn follow(&mut self, from: &str, to: &str) {
+        let moved = |path: &Path| FilePath::from(path).relocated(from, to);
+        let state = self.store.state();
+        let mut changes = Vec::new();
+        for (kind, file) in &state.languages.0 {
+            for folder in file.folders.keys() {
+                let Some(to) = moved(folder).map(PathBuf::from) else { continue };
+                changes.push(Preference::MoveFolder {
+                    kind: kind.clone(),
+                    from: folder.clone(),
+                    to,
+                });
+            }
+        }
+        for folder in &state.trust.folders {
+            let Some(to) = moved(folder) else { continue };
+            changes.push(Preference::ForgetFolder(folder.clone()));
+            changes.push(Preference::TrustFolder(to.into()));
+        }
+        for file in &state.trust.files {
+            let Some(to) = moved(Path::new(file)) else { continue };
+            changes.push(Preference::ForgetFile(file.clone()));
+            changes.push(Preference::TrustFile(to.to_string()));
+        }
+        changes.into_iter().for_each(|change| self.store.change(change));
+    }
+
     /// Keeps `revision` of the tabs and says whether to list their files.
     ///
     /// They are where the tabs changed since they were last listed, or where a context was picked since.

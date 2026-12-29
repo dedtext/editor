@@ -132,7 +132,6 @@ impl WorkspaceHistory {
     }
 
     /// Whether an undo or a redo of file operations is applying off the frame.
-    #[cfg(test)]
     pub(crate) fn undoing(&self) -> bool {
         self.stepping.is_some()
     }

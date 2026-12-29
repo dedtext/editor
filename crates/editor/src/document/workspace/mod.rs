@@ -229,6 +229,25 @@ impl WorkspaceHistory {
         }
     }
 
+    /// Moves every path under `from` to `to` where another program moved the folder `from`.
+    ///
+    /// The history has no action for that move, so an undo of an earlier action acts at the new paths.
+    pub(crate) fn follow(&mut self, from: &str, to: &str) {
+        for change in self.history.edits_mut() {
+            let paths = match change {
+                Change::Move { from, to } | Change::Restore { from, to, .. } => vec![from, to],
+                Change::Trash { path, .. }
+                | Change::Step { path, .. }
+                | Change::Write { path, .. } => vec![path],
+            };
+            for path in paths {
+                if let Some(moved) = path.relocated(from, to) {
+                    *path = moved;
+                }
+            }
+        }
+    }
+
     /// A new id for a change across files.
     pub(crate) fn next_id(&mut self) -> TransactionId {
         self.id_count += 1;

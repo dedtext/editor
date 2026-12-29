@@ -185,6 +185,20 @@ impl Recents {
         }
     }
 
+    /// Moves the history to `to` where the folder `from` is a folder of the workspace or contains one.
+    pub(crate) fn follow(&mut self, from: &FilePath, to: &FilePath) {
+        let moved = |folder: &PathBuf| FilePath::from(folder).relocated(from, to);
+        if !self.folders.iter().any(|folder| moved(folder).is_some()) {
+            return;
+        }
+        for folder in self.folders.iter_mut().chain(&mut self.restored) {
+            if let Some(moved) = moved(folder) {
+                *folder = moved.into();
+            }
+        }
+        self.history.change(Event::MovedFolder(from.into(), to.into()));
+    }
+
     /// The hue that tints the window.
     ///
     /// A picked hue shows at all times, and a given one only while another window with folders is open too.

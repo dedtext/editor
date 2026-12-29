@@ -255,6 +255,20 @@ impl LanguageServers {
         }
     }
 
+    /// Lists the folder of each server.
+    #[cfg(test)]
+    pub(crate) fn folders(&self) -> Vec<PathBuf> {
+        self.servers.keys().map(|id| id.0.clone()).collect()
+    }
+
+    /// Stops the servers of the folder `moved` and of each folder inside `moved`.
+    pub(crate) fn stop_under(&mut self, moved: &FilePath) {
+        let inside = |id: &ServerId| id.0.starts_with(moved.as_path());
+        let folders: Vec<PathBuf> =
+            self.servers.keys().filter(|id| inside(id)).map(|id| id.0.clone()).collect();
+        folders.iter().for_each(|folder| self.stop_folder(folder));
+    }
+
     /// Sends each server what changed in `docs` and requests the tokens owed.
     ///
     /// A document whose path or server changed is closed in the old server, and the diagnostics at the old path are

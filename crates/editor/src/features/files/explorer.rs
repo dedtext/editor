@@ -163,7 +163,7 @@ fn refused(folder: &str, name: &str) -> Option<String> {
     at.symlink_metadata().is_ok().then(|| format!("{what} `{name}` already exists"))
 }
 
-/// Whether `on` is on disk and is not one of `folders`, which cannot be moved, renamed or deleted from the tree.
+/// Whether `on` is on disk and is not one of `folders`, which cannot be moved, copied or deleted from the tree.
 pub(crate) fn clippable(folders: &[PathBuf], on: &str) -> bool {
     !on.is_empty()
         && crate::workspace::folders::position(folders, on).is_none()
@@ -324,7 +324,10 @@ impl Explorer {
     ) -> Option<(Response, Option<usize>, bool)> {
         let renaming = self.naming.as_ref().map(|n| n.0.as_str());
         if renaming.is_some_and(|p| p == path || chain.iter().any(|c| c == p)) {
-            self.naming(ui, ctx, depth, entry);
+            let file = matches!(entry, Entry::File { .. });
+            self.naming(ui, ctx, file, |ui, name, blocked| {
+                ui::tree::naming(ui, depth, entry, name, blocked)
+            });
             return None;
         }
         let selection = &self.selection;
@@ -418,16 +421,43 @@ impl Explorer {
         row
     }
 
-    /// Draws the row whose name is typed, renaming it on Enter, or saying in a toast why the name cannot be used.
-    fn naming(&mut self, ui: &mut Ui, ctx: &mut RowCtx, depth: usize, entry: Entry) {
+    /// Draws the header of the workspace folder `path` with a box for its name, and returns whether its name is typed.
+    pub(crate) fn header_naming(
+        &mut self,
+        ui: &mut Ui,
+        ctx: &mut RowCtx,
+        path: &str,
+        look: (bool, bool),
+    ) -> bool {
+        let typing = self.naming.as_ref().is_some_and(|(naming, _)| naming == path);
+        if typing {
+            self.naming(ui, ctx, false, |ui, name, blocked| {
+                ui::tree::section_naming(ui, name, look, blocked)
+            });
+        }
+        typing
+    }
+
+    /// Draws with `draw` the row whose name is typed and renames its path on Enter.
+    ///
+    /// The extension of a `file` is not selected. A toast says why a name cannot be used.
+    fn naming(
+        &mut self,
+        ui: &mut Ui,
+        ctx: &mut RowCtx,
+        file: bool,
+        draw: impl FnOnce(&mut Ui, (&mut String, std::ops::Range<usize>), bool) -> Option<bool>,
+    ) {
         let Some((path, name)) = &mut self.naming else { return };
-        let to = within(paths::parent(path), name.trim());
+        // The parent of a folder at the root of the disk is the root.
+        let parent = Some(paths::parent(path)).filter(|parent| !parent.is_empty()).unwrap_or("/");
+        let to = within(parent, name.trim());
         let unchanged = to == *path || name.trim().is_empty();
-        let why = refused(paths::parent(path), name.trim()).filter(|_| !unchanged);
-        let stem = name.rfind('.').filter(|&at| at > 0 && matches!(entry, Entry::File { .. }));
+        let why = refused(parent, name.trim()).filter(|_| !unchanged);
+        let stem = name.rfind('.').filter(|&at| at > 0 && file);
         let stem = name[..stem.unwrap_or(name.len())].chars().count();
         let from = path.clone();
-        match (ui::tree::naming(ui, depth, entry, (name, 0..stem), why.is_some()), why) {
+        match (draw(ui, (name, 0..stem), why.is_some()), why) {
             (None, _) => {}
             (Some(true), Some(why)) => ctx.toasts.push(Err(format!("Could not rename\n{why}"))),
             (Some(false), _) => self.naming = None,
@@ -469,6 +499,21 @@ impl ExplorerCtx<'_> {
         (self.tree.walk, self.tree.stirred) = (None, true);
         self.tree.restale();
         self.window.ctx.request_repaint();
+    }
+
+    /// Moves the folders of the workspace under `from` to `to`.
+    fn move_folders(&mut self, from: &str, to: &str) {
+        let mut moved = false;
+        for folder in &mut self.window.folders {
+            let Some(path) = FilePath::from(&*folder).relocated(from, to) else { continue };
+            self.tree.watcher.unwatch(folder);
+            *folder = PathBuf::from(&path);
+            self.tree.watcher.watch(folder);
+            moved = true;
+        }
+        if moved {
+            self.tree.relocate(from, to, &self.window.folders);
+        }
     }
 
     /// Moves `view`'s untitled tab to `path`.
@@ -1026,8 +1071,32 @@ impl Explorer {
         self.relocate(ctx, from, Some(to));
     }
 
+    /// Follows each folder of the workspace that another program renamed.
+    ///
+    /// An operation of the tree that is running may be what moved the folder, so the check waits for the operation's end.
+    pub(crate) fn follow_folders(&mut self, ctx: &mut ExplorerCtx) {
+        if !self.running.is_empty() || ctx.window.workspace.undoing() {
+            return;
+        }
+        let egui = ctx.window.ctx.clone();
+        for (from, to) in ctx.tree.find_moved(&egui) {
+            // The folder may have closed or moved with a folder around it since the check began.
+            if ctx.window.folders.contains(&from) {
+                let (from, to) = (FilePath::from(&from), FilePath::from(&to));
+                ctx.window.workspace.follow(&from, &to);
+                self.relocate(ctx, &from, Some(&to));
+            }
+        }
+    }
+
     /// Moves the tabs, open folders, selection and clipboard under `from` to `to`, closing the tabs where it is none.
+    ///
+    /// The folders of the workspace under `from` move too, and are watched at their new paths.
     pub(crate) fn relocate(&mut self, ctx: &mut ExplorerCtx, from: &str, to: Option<&str>) {
+        // The tabs find their projects by the folders of the workspace, so the folders move first.
+        if let Some(to) = to {
+            ctx.move_folders(from, to);
+        }
         ctx.window.moves.push((from.into(), to.map(FilePath::from)));
         ctx.window.tabs.documents.closed.relocate(from, to);
         ctx.window.workspace.relocate(from, to);

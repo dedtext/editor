@@ -1774,6 +1774,7 @@ impl Root {
         }
         let (explorer, mut files) = self.files();
         explorer.finish_ops(&mut files);
+        explorer.follow_folders(&mut files);
         let reconciled = self.reconcile(&ctx);
         #[cfg(target_os = "macos")]
         title_bar(ui);
@@ -1908,6 +1909,13 @@ impl Root {
     /// extension lets go of what it keeps of a closed document, and later takes what its work off the frame sent.
     fn reconcile(&mut self, ctx: &egui::Context) -> Revision {
         let Root { window, extensions, .. } = self;
+        for (from, to) in &window.moves {
+            let Some(to) = to else { continue };
+            extensions.recents.follow(from, to);
+            extensions.backups.follow(from, to);
+            extensions.servers.stop_under(from);
+            window.shared.settings.follow(from, to);
+        }
         // Another window may have changed the saved state while this one was away.
         let back = ctx.input(|i| i.events.contains(&egui::Event::WindowFocused(true)));
         let settings = &mut window.shared.settings;

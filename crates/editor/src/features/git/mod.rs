@@ -867,6 +867,12 @@ impl Extension for Git {
         let docs: Vec<FilePath> = window.tabs.docs().map(|doc| doc.path().clone()).collect();
         self.touch(&window.disk_changes);
         self.take_staged(window);
+        for (from, to) in &window.moves {
+            let scope = self.diff.scope.as_ref().zip(to.as_ref());
+            if let Some(scope) = scope.and_then(|(scope, to)| scope.relocated(from, to)) {
+                self.diff.set(scope);
+            }
+        }
         self.follow(&window.tabs);
         if let Some(folder) = self.diff.scope.as_ref().and_then(page::Scope::folder) {
             self.repo_in(&ctx, &folder);

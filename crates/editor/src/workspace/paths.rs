@@ -76,6 +76,11 @@ pub fn under(path: &str, folder: &str) -> bool {
     folder.is_empty() || rest.is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
 }
 
+/// Moves `path` from the folder `from` or below it to the same place in `to`.
+pub fn relocated(path: &str, from: &str, to: &str) -> Option<String> {
+    under(path, from).then(|| format!("{to}{}", &path[from.len()..]))
+}
+
 /// Whether a folder named `folder` contains `path` at any depth.
 pub fn below(path: &str, folder: &str) -> bool {
     path.rsplit('/').skip(1).any(|part| part == folder)

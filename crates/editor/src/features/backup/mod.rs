@@ -213,6 +213,25 @@ impl Backups {
         self.folders.retain(|f| f != folder);
     }
 
+    /// Moves the backups of the folders under `from` to the same folders in `to`.
+    ///
+    /// A backup of an untitled tab is written again under its new name. The backup of a file follows the file's tab.
+    pub fn follow(&mut self, from: &str, to: &str) {
+        let moved = |folder: &Path| FilePath::from(folder).relocated(from, to).map(PathBuf::from);
+        for folder in &mut self.folders {
+            if let Some(moved) = moved(folder) {
+                *folder = moved;
+            }
+        }
+        for (path, backup) in self.files.iter_mut().filter(|(path, _)| untitled(path).is_some()) {
+            let Some(folder) = moved(&backup.folder) else { continue };
+            // Dropping the write in flight stops it.
+            backup.job = None;
+            _ = std::fs::remove_file(self.dir.join(file_name(&backup.name, path)));
+            (backup.name, backup.folder, backup.written) = (prefix(&folder), folder, None);
+        }
+    }
+
     /// The folder that names the backup of `path`.
     fn folder_of(&self, path: &str) -> PathBuf {
         let untitled = untitled(path).is_some();

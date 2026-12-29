@@ -379,6 +379,13 @@ fn one(w: &Root, command: Command, on: &str) -> bool {
     clippable(w, command, on) && !w.extensions.explorer.many(on)
 }
 
+/// Whether `on` is one file or folder on disk with a name to change.
+///
+/// The root of a disk has no name.
+fn renamable(w: &Root, _: Command, on: &str) -> bool {
+    !paths::name(on).is_empty() && paths::on_disk(on) && !w.extensions.explorer.many(on)
+}
+
 /// Opens a terminal in the folder of the row `row`, or else where [`Terminals::folder_for`] picks.
 fn new_terminal(w: &mut Root, _: &Context, row: Option<&str>) {
     let folder = row.map(std::path::Path::new).and_then(|path| match path.is_dir() {
@@ -713,7 +720,7 @@ commands!(
             explorer.paste(&mut files, on);
         }
     )),
-    Command::Rename = CommandSpec::new("Rename…").run(Run::Path(one, |w, _, _, on| w
+    Command::Rename = CommandSpec::new("Rename…").run(Run::Path(renamable, |w, _, _, on| w
         .extensions
         .explorer
         .naming =

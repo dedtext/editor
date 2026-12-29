@@ -248,6 +248,28 @@ pub fn section(
     format.extra_letter_spacing = 0.6;
     let job = egui::text::LayoutJob::single_section(name.to_uppercase(), format);
     let galley = ui.painter().layout_job(job);
+    let x = section_lead(ui, (rect, band), open, first);
+    let at = left_center(x - bearing(&galley), rect.center().y, &galley);
+    ui.painter().with_clip_rect(band).galley(at, galley, t.muted);
+    response
+}
+
+/// Draws a [`section`]'s header whose name is typed in a box like the box of [`naming`].
+pub fn section_naming(
+    ui: &mut Ui,
+    (name, selected): (&mut String, std::ops::Range<usize>),
+    (open, first): (bool, bool),
+    blocked: bool,
+) -> Option<bool> {
+    let (rect, row) = allocate_row(ui, Sense::hover());
+    let band = ground_row(ui, rect, None);
+    let x = section_lead(ui, (rect, band), open, first);
+    name_box(ui, (rect, x, row.id), (name, selected), blocked, FontFamily::Proportional)
+}
+
+/// Paints the hairline and the caret of a [`section`], and returns where the ink of its name starts.
+fn section_lead(ui: &Ui, (rect, band): (Rect, Rect), open: bool, first: bool) -> f32 {
+    let t = theme(ui);
     // A hairline parts each folder from the rows above it.
     if !first {
         ui.painter().hline(band.x_range(), band.top() + 0.5, Stroke::new(1.0, t.line));
@@ -255,9 +277,7 @@ pub fn section(
     let (middle, x) = hang(ui, rect);
     let fold = Rect::from_center_size(middle, Vec2::splat(t.group_caret()));
     crate::glyph::glyph(ui, fold, caret(open), SMALL, t.muted);
-    let at = left_center(x - bearing(&galley), rect.center().y, &galley);
-    ui.painter().with_clip_rect(band).galley(at, galley, t.muted);
-    response
+    x
 }
 
 /// The muted row under a tree's last [`section`] that says why it is empty.

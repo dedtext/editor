@@ -242,3 +242,22 @@ fn a_backup_that_names_its_file_inside_the_folder_is_restored_by_its_absolute_pa
     });
     assert!(!old.exists(), "the backup is named by the absolute path now");
 }
+
+#[test]
+fn an_untitled_tab_is_restored_in_its_folder_after_the_folder_is_renamed() {
+    let (screen, mut app) = window("untitled-moved", &[("a.txt", "a\n")]);
+    untitled(&screen, &mut app, "scratch");
+    backed_up(&screen, &mut app, &["scratch"]);
+    let old = app.root().to_path_buf();
+    let new = old.with_file_name("untitled-moved-since");
+    crate::testing::rename(&old, &new);
+    app.renamed(&screen.ctx, &FilePath::from(&old), &FilePath::from(&new));
+    let folders = || {
+        let entries = std::fs::read_dir(stash(&old)).unwrap().flatten().map(|entry| entry.path());
+        let files = entries.filter(|path| path.extension().is_some_and(|e| e == "json"));
+        let read = files.filter_map(|path| std::fs::read_to_string(path).ok());
+        let backups = read.filter_map(|text| serde_json::from_str::<Value>(&text).ok());
+        backups.map(|backup| backup["folder"].as_str().unwrap().into()).collect::<Vec<FilePath>>()
+    };
+    until(&screen, &mut app, |_| folders() == [FilePath::from(&new)]);
+}

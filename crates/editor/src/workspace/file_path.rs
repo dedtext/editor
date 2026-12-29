@@ -48,8 +48,7 @@ impl FilePath {
 
     /// Moves this path from the folder `from` or below it to the same place in `to`.
     pub fn relocated(&self, from: &str, to: &str) -> Option<FilePath> {
-        super::paths::under(self, from)
-            .then(|| FilePath::from(format!("{to}{}", &self[from.len()..])))
+        super::paths::relocated(self, from, to).map(FilePath::from)
     }
 
     /// Joins the path string `inner` onto this folder.

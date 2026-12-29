@@ -338,6 +338,15 @@ impl FileTree {
             match item {
                 // A header takes what is dropped on its folder and offers the folder's menu, as the folder's row would.
                 files::Item::Section(head, open) => {
+                    let mut row_ctx = RowCtx {
+                        rows: &[],
+                        folders: &ctx.window.folders,
+                        toasts: &mut ctx.window.shared.toasts,
+                    };
+                    let look = (*open, top && at == 0);
+                    if ctx.explorer.header_naming(ui, &mut row_ctx, &head.path, look) {
+                        continue;
+                    }
                     let selected = ctx.explorer.selection.contains(head.path.as_str());
                     let section = Section::Folder(head.path.clone());
                     let look = (&head.name[..], selected, *open, top && at == 0);

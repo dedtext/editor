@@ -268,6 +268,41 @@ impl History {
         (!stored.is_empty()).then(|| joined.within(folders))
     }
 
+    /// Moves every path in the folder `from` to the same place in `to`.
+    ///
+    /// What the history had at a new path gives way, because the folder that was there is gone.
+    fn relocate(&mut self, from: &Path, to: &Path) {
+        let (from, to) = (FilePath::from(from), FilePath::from(to));
+        let moved = |path: &Path| FilePath::from(path).relocated(&from, &to).map(PathBuf::from);
+        let windows = self.closed.iter_mut().chain(self.open.iter_mut().map(|o| &mut o.window));
+        for window in windows.chain(self.tabs.values_mut()) {
+            let terminals = window.terminals.iter_mut().map(|terminal| &mut terminal.folder);
+            let paths =
+                window.folders.iter_mut().chain(&mut window.files).chain(&mut window.active);
+            replace_moved(paths.chain(terminals), moved);
+        }
+        for layout in self.layouts.values_mut() {
+            for folders in [&mut layout.unfolded, &mut layout.folded] {
+                let relocated = |path: String| paths::relocated(&path, &from, &to).unwrap_or(path);
+                *folders = std::mem::take(folders).into_iter().map(relocated).collect();
+            }
+        }
+        rekey_all(&mut self.tints, moved);
+        rekey_all(&mut self.layouts, moved);
+        rekey_all(&mut self.tabs, moved);
+        let workspaces = self.workspaces.iter_mut().flatten();
+        replace_moved(workspaces.chain(&mut self.files).chain(&mut self.folders), moved);
+        for workspace in std::mem::take(&mut self.workspaces) {
+            if !self.workspaces.iter().any(|newer| same_folders(newer, &workspace)) {
+                self.workspaces.push(workspace);
+            }
+        }
+        for list in [&mut self.files, &mut self.folders] {
+            let mut seen = BTreeSet::new();
+            list.retain(|path| seen.insert(path.clone()));
+        }
+    }
+
     /// Notes that a window has `folders`, and removes the closed windows that had no other folder.
     fn enter(&mut self, folders: &[PathBuf]) {
         for folder in folders.iter().rev() {
@@ -425,6 +460,8 @@ pub enum Event {
     ///
     /// The tint of the first follows it.
     MovedWorkspace(Vec<PathBuf>, Vec<PathBuf>),
+    /// Moves every path in the first folder to the same place in the second.
+    MovedFolder(PathBuf, PathBuf),
     OpenedFile(PathBuf),
     RemoveWorkspace(Vec<PathBuf>),
     RemoveFile(PathBuf),
@@ -479,6 +516,7 @@ impl Saved for History {
                     rekey(&mut self.tints, from, to);
                 }
             }
+            Event::MovedFolder(from, to) => self.relocate(from, to),
             Event::OpenedFile(file) => front(&mut self.files, file.clone(), HISTORY_LIMIT),
             Event::RemoveWorkspace(folders) => {
                 self.workspaces.retain(|w| w != folders);
@@ -648,6 +686,25 @@ impl Saved for Usage {
 fn rekey<T>(map: &mut BTreeMap<PathBuf, T>, from: &Path, to: &Path) {
     if let Some(value) = map.remove(from) {
         map.insert(to.to_path_buf(), value);
+    }
+}
+
+/// Moves each entry of `map` whose folder `moved` moves, in place of the entry at the new folder.
+fn rekey_all<T>(map: &mut BTreeMap<PathBuf, T>, moved: impl Fn(&Path) -> Option<PathBuf>) {
+    let folders: Vec<_> =
+        map.keys().filter_map(|folder| Some((folder.clone(), moved(folder)?))).collect();
+    folders.iter().for_each(|(from, to)| rekey(map, from, to));
+}
+
+/// Replaces each of `paths` that `moved` moves.
+fn replace_moved<'p>(
+    paths: impl Iterator<Item = &'p mut PathBuf>,
+    moved: impl Fn(&Path) -> Option<PathBuf>,
+) {
+    for path in paths {
+        if let Some(moved) = moved(path) {
+            *path = moved;
+        }
     }
 }
 
@@ -1082,6 +1139,34 @@ mod tests {
         );
         history.apply(&Event::RemoveWorkspace(both));
         assert!(history.layouts.is_empty());
+    }
+
+    #[test]
+    fn a_renamed_folder_keeps_its_place_tint_layout_and_tabs_in_the_history() {
+        let mut history = History::default();
+        let [old, new, web] = ["/api", "/service", "/web"].map(PathBuf::from);
+        let layout = Layout { unfolded: ["/api/src".to_string()].into(), ..Layout::default() };
+        for workspace in [vec![new.clone()], vec![web.clone(), old.clone()], vec![old.clone()]] {
+            history.apply(&Event::OpenedWorkspace(workspace));
+        }
+        history.apply(&Event::PickTint(old.clone(), TintChoice::Hue(ui::Hue::Blue)));
+        history.apply(&Event::Layout(vec![old.clone()], layout));
+        let file = PathBuf::from("/api/src/x");
+        let window = Opened {
+            folders: vec![old.clone()],
+            files: vec![file.clone(), "/apiary/y".into()],
+            active: Some(file),
+            ..Opened::default()
+        };
+        history.apply(&Event::Closed(window));
+        history.apply(&Event::MovedFolder(old, new.clone()));
+        assert_eq!(history.workspaces, [vec![new.clone()], vec![web, new.clone()]]);
+        assert_eq!(history.tints.get(&new), Some(&Tint::Picked(Some(ui::Hue::Blue))));
+        let layout = history.layout_of(std::slice::from_ref(&new)).unwrap();
+        assert_eq!(layout.unfolded, ["/service/src".to_string()].into());
+        let tabs = history.tabs_of(std::slice::from_ref(&new), true);
+        assert_eq!(tabs.files, ["/service/src/x", "/apiary/y"].map(PathBuf::from));
+        assert_eq!(history.closed[0].folders, [new]);
     }
 
     #[test]

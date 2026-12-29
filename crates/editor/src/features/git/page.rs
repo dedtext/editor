@@ -52,6 +52,12 @@ impl Scope {
         if self.is_folder() { Some(path.into()) } else { path.parent().map(Path::to_path_buf) }
     }
 
+    /// Moves the scope from the folder `from` or below it to the same place in `to`.
+    pub(super) fn relocated(&self, from: &str, to: &str) -> Option<Scope> {
+        let path = self.path().relocated(from, to)?;
+        Some(if self.is_folder() { Scope::Folder(path) } else { Scope::File(path) })
+    }
+
     pub(super) fn is_folder(&self) -> bool {
         matches!(self, Scope::Folder(_))
     }

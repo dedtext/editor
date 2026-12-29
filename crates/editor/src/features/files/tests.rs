@@ -11,6 +11,7 @@ use crate::document::workspace::Change;
 use crate::features::files::explorer::{Op, local};
 use crate::features::files::tree::{LIST_SIZE, WATCHED_FILES};
 use crate::filetype::Kind;
+use crate::system::preferences::Preference;
 use crate::system::work;
 use crate::testing::{
     app, bare, click_on, clicked_with, code_text, colors, doc_text, draw_until, entered, folder,
@@ -2505,4 +2506,181 @@ fn a_file_opened_scrolls_to_its_row_and_folders_that_close_above_move_no_row_on_
     let after = frames(&screen, &mut app, vec![]);
     assert!(rows(&app, &["55.txt"]).is_empty());
     assert_eq!(after.at("m21.txt"), before.at("m21.txt"));
+}
+
+/// Reads the text of the header of the first folder of `app`.
+fn header(app: &Root) -> String {
+    app.root().file_name().unwrap().to_string_lossy().to_uppercase()
+}
+
+/// Renames the first folder of `app` to `name` from its header, and gives the frame after it.
+fn rename_root(screen: &Screen, app: &mut Root, name: &str) -> Screenshot {
+    let header = header(app);
+    picked(screen, app, &header, "Rename…");
+    entered(screen, app, name)
+}
+
+#[test]
+fn renaming_a_workspace_folder_keeps_its_rows_tabs_and_unsaved_text() {
+    let files = [("a.txt", "a\n"), ("src/b.txt", "b\n"), ("src/c.txt", "c\n")];
+    let (screen, mut app) = opened_in("root-rename", &files, "a.txt");
+    walked(&screen, &mut app);
+    clicked_with(&screen, &mut app, "src", Modifiers::NONE);
+    draw_until(&screen, &mut app, |shot| shot.has("c.txt"));
+    retype(&mut app.text("a.txt"), "typed\n");
+    let old = app.root().to_path_buf();
+    let new = old.with_file_name("root-renamed");
+    let shot = rename_root(&screen, &mut app, "root-renamed");
+    assert!(shot.has("ROOT-RENAMED") && shot.has("c.txt"), "{shot:?}");
+    assert!(new.join("src/b.txt").is_file() && !old.exists());
+    assert_eq!(app.root(), new);
+    let doc = app.tabs.doc(&app.at("a.txt")).unwrap();
+    assert!(doc.dirty() && doc.text() == "typed\n");
+    walked(&screen, &mut app);
+    assert!(app.extensions.tree.watcher.flush(&new, Duration::from_secs(20)));
+    std::fs::write(new.join("later.txt"), "").unwrap();
+    draw_until(&screen, &mut app, |shot| shot.has("later.txt") && shot.has("c.txt"));
+}
+
+#[test]
+fn an_undo_and_a_redo_of_a_workspace_folders_rename_move_the_workspace_too() {
+    let (screen, mut app) = window("root-undo", &[("a.txt", "")]);
+    let old = app.root().to_path_buf();
+    let new = old.with_file_name("root-undone");
+    rename_root(&screen, &mut app, "root-undone");
+    assert_eq!(app.root(), new);
+    undone(&screen, &mut app, false);
+    assert!(app.folders == [old.clone()] && old.is_dir() && !new.exists());
+    undone(&screen, &mut app, true);
+    assert!(app.folders == [new.clone()] && new.is_dir() && !old.exists());
+}
+
+#[test]
+fn a_workspace_folder_cannot_take_the_name_of_a_folder_beside_it() {
+    let taken = folder("root-taken", &[]);
+    let (screen, mut app) = window("root-refused", &[("a.txt", "")]);
+    let old = app.root().to_path_buf();
+    let name = taken.file_name().unwrap().to_string_lossy().into_owned();
+    let shot = rename_root(&screen, &mut app, &name);
+    assert!(shot.has("Could not rename"), "{shot:?}");
+    assert!(app.folders == [old.clone()] && old.is_dir());
+}
+
+#[test]
+fn renaming_a_folder_moves_a_workspace_folder_inside_it() {
+    let (screen, mut app) = window("root-inner", &[("in/sub/a.txt", "")]);
+    let root = app.root().to_path_buf();
+    // A folder that is added after one inside it leaves both in the workspace.
+    app.close_folder(&screen.ctx, &FilePath::from(&root));
+    app.add_folder(&screen.ctx, &root.join("in/sub"));
+    app.add_folder(&screen.ctx, &root);
+    let (from, to) = (root.join("in"), root.join("out"));
+    crate::testing::rename(&from, &to);
+    app.renamed(&screen.ctx, &FilePath::from(&from), &FilePath::from(&to));
+    assert_eq!(app.folders, [to.join("sub"), root]);
+}
+
+#[test]
+fn a_renamed_workspace_folder_starts_its_server_at_the_new_path_and_stops_the_old_one() {
+    let (screen, mut app, log) = served("x = 1\n", "listen", "{}");
+    sent(&screen, &mut app, &log, "textDocument/didOpen", 1);
+    let new = app.root().with_file_name("root-served");
+    rename_root(&screen, &mut app, "root-served");
+    let folders = |app: &Root| app.extensions.servers.folders();
+    until(&screen, &mut app, |app| folders(app) == [new.clone()]);
+    assert!(app.server_id(&app.at("a.py")).is_some_and(|id| id.0 == new));
+}
+
+#[test]
+fn trust_follows_a_renamed_folder_and_leaves_the_old_path() {
+    let (screen, mut app) = window("root-trust", &[("a.md", ""), ("b.md", "")]);
+    let old = app.root().to_path_buf();
+    let file = app.at("a.md").to_string();
+    let store = &mut app.window.shared.settings.store;
+    store.change(Preference::TrustFolder(old.clone()));
+    store.change(Preference::TrustFile(file.clone()));
+    rename_root(&screen, &mut app, "root-trusted");
+    let trust = &app.shared.settings.store.state().trust;
+    assert_eq!(trust.folders, [app.root()]);
+    assert_eq!(trust.files, [app.at("a.md").to_string()]);
+    assert!(!trust.trusts(&file));
+}
+
+/// Opens a window on a folder below the folder `name` and waits until the watcher passes on changes there.
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+fn watched_window(name: &str) -> (Screen, Root) {
+    let around = folder(name, &[("project/a.txt", "a\n"), ("project/src/b.txt", "b\n")]);
+    let screen = Screen::new(egui::vec2(1280.0, 840.0));
+    let mut app = app(&screen.ctx, around.join("project"));
+    walked(&screen, &mut app);
+    assert!(app.extensions.tree.watcher.flush(app.root(), Duration::from_secs(20)));
+    walked(&screen, &mut app);
+    (screen, app)
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[test]
+fn a_workspace_folder_that_another_program_renames_is_followed_with_its_unsaved_text() {
+    let (screen, mut app) = watched_window("follow-rename");
+    opened(&screen, &mut app, "a.txt");
+    retype(&mut app.text("a.txt"), "typed\n");
+    let old = app.root().to_path_buf();
+    app.window.shared.settings.store.change(Preference::TrustFolder(old.clone()));
+    let new = old.with_file_name("renamed");
+    std::fs::rename(&old, &new).unwrap();
+    until(&screen, &mut app, |app| app.root() == new);
+    let doc = app.tabs.doc(&app.at("a.txt")).unwrap();
+    assert!(doc.dirty() && doc.text() == "typed\n");
+    frames(&screen, &mut app, vec![Vec::new()]);
+    assert_eq!(app.shared.settings.store.state().trust.folders, [app.root()]);
+    walked(&screen, &mut app);
+    let path = app.at("a.txt");
+    app.window.tabs.save(&screen.ctx, &path);
+    until(&screen, &mut app, |_| std::fs::read_to_string(new.join("a.txt")).unwrap() == "typed\n");
+    assert!(!old.exists());
+    // The folder is watched at its new path, so a second rename is followed too.
+    assert!(app.extensions.tree.watcher.flush(&new, Duration::from_secs(20)));
+    std::fs::rename(&new, &old).unwrap();
+    until(&screen, &mut app, |app| app.root() == old);
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[test]
+fn a_rename_of_a_folder_around_the_workspace_is_followed_once_the_window_comes_to_the_front() {
+    let (screen, mut app) = watched_window("follow-around");
+    let around = app.root().parent().unwrap().to_path_buf();
+    let new = around.with_file_name("follow-around-renamed");
+    std::fs::rename(&around, &new).unwrap();
+    frames(&screen, &mut app, vec![vec![egui::Event::WindowFocused(true)]]);
+    until(&screen, &mut app, |app| app.root() == new.join("project"));
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[test]
+fn a_workspace_folder_that_is_trashed_deleted_or_replaced_is_not_followed() {
+    use crate::workspace::handle::{Change, FolderHandle};
+    let root = folder("follow-not", &[("a/x", ""), ("b/x", ""), ("c/x", ""), (".Trash/x", "")]);
+    let [a, b, c] = ["a", "b", "c"].map(|name| root.join(name));
+    let handles = [&a, &b, &c].map(|folder| FolderHandle::open(folder).unwrap());
+    assert!(handles[0].check(&a).is_none());
+    std::fs::rename(&a, root.join(".Trash/a")).unwrap();
+    std::fs::remove_dir_all(&b).unwrap();
+    std::fs::rename(&c, root.join("c-old")).unwrap();
+    std::fs::create_dir(&c).unwrap();
+    assert!(handles[0].check(&a).is_none() && handles[1].check(&b).is_none());
+    assert!(matches!(handles[2].check(&c), Some(Change::Replaced(_))));
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[test]
+fn an_earlier_rename_is_undone_at_the_new_path_of_a_followed_folder() {
+    let (screen, mut app) = watched_window("follow-undo");
+    picked(&screen, &mut app, "a.txt", "Rename…");
+    entered(&screen, &mut app, "z");
+    until(&screen, &mut app, |app| app.root().join("z.txt").exists());
+    let new = app.root().with_file_name("renamed");
+    std::fs::rename(app.root(), &new).unwrap();
+    until(&screen, &mut app, |app| app.root() == new);
+    undone(&screen, &mut app, false);
+    assert!(new.join("a.txt").exists() && !new.join("z.txt").exists());
 }
