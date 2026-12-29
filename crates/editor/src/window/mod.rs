@@ -1856,7 +1856,9 @@ impl Root {
                 .right()
         });
         // The panel's separator is drawn after the tree, so the head's own rule goes over it here.
-        if let (Some(edge), Some((head, hue))) = (self.sidebar_edge, self.extensions.tree.tinted_head) {
+        if let (Some(edge), Some((head, hue))) =
+            (self.sidebar_edge, self.extensions.tree.tinted_head)
+        {
             let rule = egui::Stroke::new(1.0, ui::theme(ui).head_rule(hue));
             ui.painter().vline(edge - 0.5, head.top()..=head.bottom(), rule);
         }
