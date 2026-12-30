@@ -1,3 +1,5 @@
+use std::sync::atomic::{AtomicUsize, Ordering};
+
 use crate::document::Doc;
 use crate::filetype::Kind;
 use crate::testing::folder;
@@ -1106,6 +1108,15 @@ fn the_shards_are_numbered_in_order_so_that_no_kind_is_left_out() {
     assert!(SHARDS.iter().copied().eq(0..SHARDS.len()));
 }
 
+/// Counts down once its window has opened, or has failed to.
+struct Opening<'a>(&'a AtomicUsize);
+
+impl Drop for Opening<'_> {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
 /// Opens a sample of each kind in `shard` and fails with every window that draws or is woken while idle.
 fn assert_no_idle_redraws(shard: usize) {
     let sampled =
@@ -1117,11 +1128,16 @@ fn assert_no_idle_redraws(shard: usize) {
             (kind, file_name(kind, text).unwrap_or_else(|| panic!("{kind:?}")), text)
         })
         .collect();
+    let (turns, unopened) = (std::sync::Mutex::new(()), AtomicUsize::new(files.len()));
     // Each window has a thread of its own, since the check waits for other threads to wake it.
     let failures: Vec<String> = std::thread::scope(|scope| {
         let threads: Vec<_> = (files.iter())
             .map(|(kind, name, text)| {
+                let (turns, unopened) = (&turns, &unopened);
                 scope.spawn(move || {
+                    // Windows that all open at once starve each other's walks on a machine of few cores.
+                    let opening = Opening(unopened);
+                    let turn = crate::system::work::lock(turns);
                     let folder = format!("idle-{}", name.replace(['.', '/'], "-"));
                     let (screen, mut app) = crate::testing::window(&folder, &[(name, text)]);
                     // No language server starts, since the servers that a machine has vary.
@@ -1130,6 +1146,11 @@ fn assert_no_idle_redraws(shard: usize) {
                     crate::testing::opened(&screen, &mut app, name);
                     // A slow machine may still be walking the folder again after its watch started.
                     crate::testing::walked(&screen, &mut app);
+                    drop((turn, opening));
+                    // A window that opens wakes the others, so none is idle until every one has opened.
+                    while unopened.load(Ordering::SeqCst) > 0 {
+                        std::thread::sleep(std::time::Duration::from_millis(1));
+                    }
                     // The file is left idle in the view that it opens in, then in its row's preview and in its code.
                     let preview = kind.filetype().preview.map(|preview| preview.command);
                     let commands = [None].into_iter().chain(preview.map(Some));

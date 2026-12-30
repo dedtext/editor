@@ -828,7 +828,7 @@ fn waker() -> String {
 /// It draws a frame at each time that the last frame requested, on the frames' clock, so that a minute passes at once.
 ///
 ///   - It settles first, drawing frames until one asks for none and no thread wakes the window for a moment.
-///     Work that has a deadline is waited for until it ends, however slow the machine is.
+///     A walk and work that has a deadline are waited for until they end, however slow the machine is.
 ///     It gives up once both [`SETTLE`] on the clock and [`SETTLE_REAL`] of real time pass without such work, or after
 ///     [`MOST_SETTLE`].
 ///     Once the window is quiet, the watcher passes on every earlier change to the folders, and the window settles again.
@@ -858,6 +858,9 @@ pub(crate) fn idle_activity_for(screen: &Screen, app: &mut Root, watch: Duration
     let woken = || !work::lock(&wakes).causes.is_empty();
     let running = || work::testing::running(&screen.ctx) > 0;
     let mut time = screen.ctx.input(|i| i.time);
+    // A walk has no deadline, so `running` leaves it out, though its end draws a frame. Only a frame starts or ends one.
+    let walking = std::cell::Cell::new(false);
+    let running = || running() || walking.get();
     // A frame gives the delay that it asks for and what asked for it, which egui keeps until the next frame begins.
     let mut frame = |time: f64| {
         let input =
@@ -869,6 +872,8 @@ pub(crate) fn idle_activity_for(screen: &Screen, app: &mut Root, watch: Duration
         });
         let delay = out.viewport_output[&egui::ViewportId::ROOT].repaint_delay;
         out.drop_without_applying_deltas();
+        let tree = &app.extensions.tree;
+        walking.set(tree.walk.is_some() || tree.handle_check.is_some());
         (delay, causes)
     };
     let mut activity = IdleActivity::default();

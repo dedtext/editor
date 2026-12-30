@@ -2141,6 +2141,30 @@ fn a_window_whose_tree_shows_an_open_folder_stays_idle() {
     crate::testing::assert_window_idle(&screen, &mut app);
 }
 
+#[cfg(unix)]
+#[test]
+fn a_window_is_not_called_idle_while_a_slow_walk_still_runs() {
+    let (screen, mut app) = window("rest-slow-walk", &[("a.txt", "")]);
+    walked(&screen, &mut app);
+    // A walk waits to read this until a writer opens it and closes it.
+    let gate = app.root().join(".gitignore");
+    assert!(std::process::Command::new("mkfifo").arg(&gate).status().unwrap().success());
+    app.extensions.tree.stirred = true;
+    let measuring = std::sync::atomic::AtomicBool::new(true);
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            while measuring.load(std::sync::atomic::Ordering::SeqCst) {
+                std::thread::sleep(Duration::from_millis(700));
+                let mut open = std::fs::OpenOptions::new();
+                _ = open.write(true).custom_flags(libc::O_NONBLOCK).open(&gate);
+            }
+        });
+        let activity = crate::testing::idle_activity(&screen, &mut app);
+        measuring.store(false, std::sync::atomic::Ordering::SeqCst);
+        assert!(activity.quiet(), "{activity:#?}");
+    });
+}
+
 /// Opens a window on two folders with more files than half the sidebar shows.
 fn two_long_folders(name: &str) -> (Screen, Root, String, String) {
     let names = |stem: &str| (0..40).map(|n| format!("{stem}_{n:02}.txt")).collect::<Vec<_>>();

@@ -279,30 +279,57 @@ mod poll {
 
         fn run(&self, ctx: &work::Waker) {
             let mut stamps: Vec<(PathBuf, crate::document::doc::Stamp)> = Vec::new();
-            let mut wanted = work::lock(&self.wanted);
-            while let Some(paths) = wanted.clone() {
+            loop {
+                // The lock is let go of before the wake. A wake waits for egui's lock, and egui drops a closed window's
+                // watcher with that lock held, which then waits for this one.
+                let Some(paths) = work::lock(&self.wanted).clone() else { return };
                 let before = std::mem::take(&mut stamps);
-                stamps = paths
-                    .into_iter()
-                    .map(|p| (crate::document::doc::stamp(&p), p))
-                    .map(|(s, p)| (p, s))
-                    .collect();
+                let stamp = |path: &PathBuf| (path.clone(), crate::document::doc::stamp(path));
+                stamps = paths.iter().map(stamp).collect();
                 if stamps.iter().any(|entry| !before.contains(entry)) {
                     self.tell(ctx);
                 }
-                wanted =
-                    self.wake.wait_timeout(wanted, POLL).map_or_else(|e| e.into_inner().0, |w| w.0);
+                // Files wanted since the clone are read at once, because their notification has passed.
+                let wanted = work::lock(&self.wanted);
+                let unchanged = |wanted: &mut Option<Vec<PathBuf>>| wanted.as_ref() == Some(&paths);
+                drop(self.wake.wait_timeout_while(wanted, POLL, unchanged));
             }
         }
     }
 }
 
-#[cfg(all(test, target_os = "macos"))]
+#[cfg(test)]
 mod tests {
-    use std::time::{Duration, Instant};
+    use std::time::Duration;
 
     use super::*;
 
+    #[test]
+    fn a_watcher_drops_while_its_thread_waits_to_wake_the_window() {
+        use std::sync::mpsc;
+        let path = crate::testing::folder("watch-drop", &[("a.json", "")]).join("a.json");
+        let ctx = egui::Context::default();
+        let ((waking, woken), (release, released)) = (mpsc::channel(), mpsc::channel::<()>());
+        let released = Mutex::new(released);
+        // The wake waits as it does while a frame has egui's lock.
+        ctx.set_request_repaint_callback(move |_| {
+            _ = waking.send(());
+            _ = work::lock(&released).recv();
+        });
+        let mut watcher = FileWatcher::default();
+        watcher.watch(vec![FilePath::from(path)], &ctx);
+        woken.recv_timeout(Duration::from_secs(20)).expect("the first look wakes the window");
+        let (dropped, done) = mpsc::channel();
+        std::thread::spawn(move || {
+            drop(watcher);
+            _ = dropped.send(());
+        });
+        let in_time = done.recv_timeout(Duration::from_secs(5));
+        drop(release);
+        in_time.expect("the drop waits for the wake");
+    }
+
+    #[cfg(target_os = "macos")]
     #[test]
     fn many_files_share_the_descriptor_of_their_folder_and_each_is_still_seen_when_replaced() {
         let folder = crate::testing::folder("watch-many", &[]);
@@ -314,9 +341,9 @@ mod tests {
         let names = paths.iter().map(FilePath::from);
         watcher.watch(names.collect(), &egui::Context::default());
         let changed = |what: &str| {
-            let deadline = Instant::now() + Duration::from_secs(10);
+            let deadline = std::time::Instant::now() + Duration::from_secs(10);
             while !watcher.take_changed() {
-                assert!(Instant::now() < deadline, "{what}");
+                assert!(std::time::Instant::now() < deadline, "{what}");
                 std::thread::sleep(Duration::from_millis(5));
             }
         };
