@@ -105,6 +105,8 @@ pub struct FileType {
     pub context: Option<&'static context::Context>,
     /// The function that finds the spans of a file's lines that lead somewhere without a server.
     pub leads: Option<LeadFinder>,
+    /// The function that finds the headings that a link such as `#name` goes to.
+    pub headings: Option<HeadingFinder>,
     /// The function that finds the display equations of its text.
     pub math: Option<fn(&str) -> Vec<Equation>>,
     /// The function that reads the one formula of an output in it, such as a notebook's `text/latex`.
@@ -156,6 +158,9 @@ pub struct Outputs {
 /// It takes the lines, the folder of the workspace, and the file's path in that folder.
 pub type LeadFinder = fn(&[&str], &Path, &str) -> Vec<(Range<usize>, Leads)>;
 
+/// A function that lists the zero-based line of each heading by the name that a link gives it.
+pub type HeadingFinder = fn(&str) -> Vec<(String, usize)>;
+
 /// The place that a span of a file leads to.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Leads {
@@ -163,6 +168,8 @@ pub enum Leads {
     Line(usize),
     /// A file by its path from the folder of the workspace.
     File(FilePath),
+    /// The target of a link, as [`crate::window::Effect::OpenLink`] takes it, or a web address.
+    Link(String),
 }
 
 /// A builtin row of a table, or a row of a person's file.
@@ -385,6 +392,7 @@ impl FileType {
             markers: &[],
             context: None,
             leads: None,
+            headings: None,
             math: None,
             output_math: None,
             codec: None,
@@ -432,6 +440,7 @@ impl FileType {
     const fn context(self, context: &'static context::Context) -> FileType { FileType { context: Some(context), ..self } }
     const fn markers(self, markers: &'static [(&'static str, Marker)]) -> FileType { FileType { markers, ..self } }
     const fn leads(self, leads: LeadFinder) -> FileType { FileType { leads: Some(leads), ..self } }
+    const fn headings(self, find: HeadingFinder) -> FileType { FileType { headings: Some(find), ..self } }
     const fn math(self, find: fn(&str) -> Vec<Equation>, output: fn(&str) -> Option<String>) -> FileType {
         FileType { math: Some(find), output_math: Some(output), ..self }
     }
@@ -1387,6 +1396,8 @@ filetypes!(
         .text("md", Purple)
         .ext(&["md"])
         .lex(Lang::Markdown)
+        .leads(crate::drivers::markdown::links)
+        .headings(ui::code::headings)
         .preview(&crate::drivers::markdown::PREVIEW),
     Kind::Rst = FileType::new("reStructuredText")
         .prose()
@@ -1577,6 +1588,8 @@ filetypes!(
         .markers(python::MARKERS)
         .context(&python::env::ENVIRONMENT)
         .preview(&crate::features::notebook::cells::PREVIEW)
+        .leads(crate::features::notebook::cells::links)
+        .headings(crate::features::notebook::cells::headings)
         .first(detect::python)
         .shebang(&["python", "pypy", "uv"])
         .runnables(python::runnables)

@@ -3,8 +3,12 @@
 //! A grid table is the one part of Pandoc and reStructuredText that CommonMark cannot read otherwise, because a line
 //! that starts with `+-` is plain text in a paragraph. Every other line of the source stays as it is.
 
+use std::ops::Range;
+use std::path::Path;
+
 use crate::drivers::rst::place;
 use crate::drivers::rst::table::{grid_table, pipe_table};
+use crate::filetype::Leads;
 use crate::views::Preview;
 
 /// The document of a Markdown file.
@@ -15,6 +19,12 @@ pub(crate) static PREVIEW: Preview = Preview {
     }),
     ..crate::views::document::PREVIEW
 };
+
+/// Finds where the lines of a Markdown file link.
+pub(crate) fn links(lines: &[&str], _: &Path, _: &str) -> Vec<(Range<usize>, Leads)> {
+    let links = ui::code::links(&lines.join("\n")).into_iter();
+    links.map(|(range, target)| (range, Leads::Link(target))).collect()
+}
 
 /// `source` with its grid tables as pipe tables, line for line.
 ///

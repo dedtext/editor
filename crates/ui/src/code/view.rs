@@ -1642,9 +1642,14 @@ pub(super) fn view(
     }
     let open = open.or(link);
     let command = ui.input(|i| i.modifiers.command);
+    // A link does not wait for the server.
+    let ready = |(_, name): &(Range<usize>, Option<usize>)| {
+        !editor.waiting || name.is_some_and(|k| editor.names[k].link)
+    };
     let linking = hovered_char
-        .filter(|_| command && !editor.waiting)
-        .and_then(|at| editor.definition_at(&text, at, false));
+        .filter(|_| command)
+        .and_then(|at| editor.definition_at(&text, at, false))
+        .filter(ready);
     let now = linking.as_ref().map(|(range, _)| range.clone());
     if now != linked {
         ui.data_mut(|d| d.insert_temp(id.with("linked"), now));
@@ -1655,9 +1660,7 @@ pub(super) fn view(
     }
     let mut defining = match response.clicked() {
         true => linking,
-        false => goes
-            .filter(|_| !editor.waiting)
-            .and_then(|head| editor.definition_at(&text, head, true)),
+        false => goes.and_then(|head| editor.definition_at(&text, head, true)).filter(ready),
     };
     let (mut alternate, mut rename, mut acted, mut key_action) = (None, None, None, None);
     let mut picked_last = None;

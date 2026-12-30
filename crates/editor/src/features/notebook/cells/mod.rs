@@ -5,6 +5,7 @@
 
 use std::borrow::Cow;
 use std::ops::Range;
+use std::path::Path;
 use std::sync::Arc;
 
 use super::marker::retitled;
@@ -22,7 +23,7 @@ use super::{
 };
 use crate::document::Text;
 use crate::document::doc::{line, start};
-use crate::filetype::{FENCES, Kind};
+use crate::filetype::{FENCES, Kind, Leads};
 use crate::focus::PendingFocus;
 use crate::focus::ViewId;
 use crate::system::clipboard::{Content, OUTPUT};
@@ -74,6 +75,8 @@ pub(crate) struct CellsView {
     titling: Option<usize>,
     /// The cell whose block scrolls to the caret in the next frame, without taking the focus.
     revealing: Option<usize>,
+    /// The char whose cell scrolls into view in the next frame, without being typed in.
+    pub(crate) seeking: Option<usize>,
     /// The width of an active cell's keys as last drawn.
     keys_width: f32,
     /// The cell whose `stale` was under the pointer in the last frame.
@@ -173,7 +176,8 @@ pub(crate) fn show(ui: &mut Ui, ctx: CellsCtx) -> Vec<Effect> {
     // A run that the reader watches keeps its running cell in view, and a cell run by itself comes into view.
     let session = nb.sessions.get(&doc_id);
     let following = session.is_some_and(|s| s.following && s.watching);
-    let scroll_to = session.and_then(|s| s.scroll_to);
+    let sought = cells_view.seeking.take().and_then(|at| containing(cells, at));
+    let scroll_to = sought.map(|k| cells[k].id).or(session.and_then(|s| s.scroll_to));
     let mut scrolled = false;
     let mut visible = false;
     // The lines of the cells drawn, which the language server gives hints for.
@@ -997,11 +1001,18 @@ fn block(
     selection = (to_view(&lines, selection.0), to_view(&lines, selection.1));
     let before = selection;
     let part = CodeEditor { reveal: reveal.then_some(selection.1), ..part };
-    // The regions and names are the Python server's, of the file's chars, so the markdown keeps only the matches.
+    // The regions are the Python server's, so the markdown keeps only the names and the matches.
     let part = match &lines {
         Some(_) => Kind::Markdown.over(CodeEditor {
             regions: Arc::default(),
-            names: Arc::default(),
+            names: Arc::new(
+                (part.names.iter())
+                    .map(|n| ui::code::NameSpan {
+                        range: to_view(&lines, n.range.start)..to_view(&lines, n.range.end),
+                        ..n.clone()
+                    })
+                    .collect(),
+            ),
             found: part.found.as_ref().map(|found| {
                 found.iter().map(|r| to_view(&lines, r.start)..to_view(&lines, r.end)).collect()
             }),
@@ -1601,6 +1612,35 @@ fn markdown(body: &str) -> (String, bool) {
     }
     let line = |l: &str| l.strip_prefix("# ").or(l.strip_prefix('#')).unwrap_or(l).to_string();
     (trimmed.lines().map(line).collect::<Vec<_>>().join("\n"), false)
+}
+
+/// Lists the Markdown cells of the notebook `text` with the char that each starts at.
+fn markdown_cells(text: &Rope) -> Vec<(usize, MarkdownLines)> {
+    let cells = super::cells(text).into_iter().filter(|cell| cell.kind == CellKind::Markdown);
+    cells.map(|c| (c.body.start, MarkdownLines::new(&chars(text, c.body)))).collect()
+}
+
+/// Finds where the Markdown cells of a notebook link.
+pub(crate) fn links(lines: &[&str], _: &Path, _: &str) -> Vec<(Range<usize>, Leads)> {
+    let cell_links = |(start, cell): (usize, MarkdownLines)| {
+        let links = ui::code::links(&String::from(&cell.view)).into_iter();
+        links.map(move |(at, target)| {
+            let chars = start + cell.to_file(at.start)..start + cell.to_file(at.end);
+            (chars, Leads::Link(target))
+        })
+    };
+    markdown_cells(&Rope::from(lines.join("\n"))).into_iter().flat_map(cell_links).collect()
+}
+
+/// Lists the headings of a notebook's Markdown cells by the names that links give them.
+pub(crate) fn headings(text: &str) -> Vec<(String, usize)> {
+    let text = Rope::from(text);
+    let cell_headings = |(start, cell): (usize, MarkdownLines)| {
+        let first = text.char_to_line(start);
+        let headings = ui::code::headings(&String::from(&cell.view)).into_iter();
+        headings.map(move |(name, line)| (name, first + line))
+    };
+    markdown_cells(&text).into_iter().flat_map(cell_headings).collect()
 }
 
 /// Splits off the docstring that the leading lines `cell` start with, into its chars, its first line, and the rest.

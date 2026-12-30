@@ -1257,6 +1257,24 @@ fn a_click_on_a_link_gives_its_target_and_opens_a_web_address_but_one_beside_it_
 }
 
 #[test]
+fn a_link_of_a_document_or_of_its_table_shows_the_hand_and_the_words_beside_it_the_text_cursor() {
+    let screen = pane();
+    for text in ["See [guide](a.md).", "| a |\n| --- |\n| See [guide](a.md). |"] {
+        let mut document = Document::page(text);
+        let first = screen.draw(Vec::new(), |ui| _ = document.show(ui));
+        let see = first.text_starting("See");
+        let mut cursor = |char: usize| {
+            let at = see.galley.pos_from_cursor(egui::text::CCursor::new(char)).center();
+            let moved = vec![Event::PointerMoved(see.pos + at.to_vec2() + vec2(2.0, 0.0))];
+            screen.output(moved.clone(), |ui| _ = document.show(ui));
+            screen.output(moved, |ui| _ = document.show(ui)).cursor_icon
+        };
+        assert_eq!(cursor(5), CursorIcon::PointingHand, "{text}");
+        assert_eq!(cursor(1), CursorIcon::Text, "{text}");
+    }
+}
+
+#[test]
 fn code_in_a_line_of_a_markdown_file_is_smaller_on_the_panel_and_on_the_lines_baseline() {
     let shot = read("Call `fn` now.");
     let (galley, at) = (&shot.text_starting("Call").galley, shot.text_starting("Call").pos);
@@ -3215,6 +3233,30 @@ fn a_name_that_goes_is_underlined_while_cmd_is_held_over_it() {
     let events = vec![Event::ModifiersChanged(Modifiers::COMMAND), Event::PointerMoved(pos)];
     assert_eq!(underlined(&mut editing, events), [(4, 9)]);
     assert_eq!(underlined(&mut editing, vec![Event::ModifiersChanged(Modifiers::NONE)]), []);
+}
+
+#[test]
+fn a_link_opens_while_the_server_waits_and_its_menu_does_not_rename_it() {
+    let mut editing = naming("see [a](b)", vec![NameSpan::link(4..10)]);
+    (editing.editor.renames, editing.editor.waiting) = (true, true);
+    let on_link = editing.char_at(6);
+    editing.frame(testing::right_click(on_link));
+    let shot = editing.frame(Vec::new());
+    assert!(!shot.has("Go to Definition") && !shot.has("Rename Symbol…"), "{shot:?}");
+    let open = testing::click(shot.find("Open Link").rect.center());
+    assert_eq!(editing.go_to(open), Some(0));
+    assert_eq!(editing.click_at(6, Modifiers::COMMAND), Some(0));
+}
+
+#[test]
+fn a_bare_web_address_in_a_document_is_a_link_without_the_stop_after_it() {
+    let shot = read("At https://a.b/c_d?x=1&y=2.");
+    let accent = Theme::dark().accent;
+    let linked: String = testing::sections(&shot.text_starting("At").galley.job)
+        .filter(|(_, format)| format.color == accent)
+        .map(|(text, _)| text)
+        .collect();
+    assert_eq!(linked, "https://a.b/c_d?x=1&y=2");
 }
 
 #[test]

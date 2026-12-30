@@ -613,6 +613,8 @@ pub struct Window {
     pub(crate) focus: PendingFocus,
     /// The place that a view of a text selects and scrolls to once it is drawn.
     pub(crate) revealing: PendingReveal,
+    /// The view that goes to the heading of this name once its text is drawn.
+    pub(crate) seeking: Option<(ViewId, String)>,
     /// The confirmations that wait on a reply.
     pub(crate) modal: Modal,
     /// The history of what belongs to no one document, such as the tree's file operations.
@@ -1343,21 +1345,80 @@ impl Root {
 
     /// Opens the file that a link `target` in the document at `from` points to.
     ///
-    /// A web address has already been opened by the document, and a link within the document is not followed. A target
-    /// that is not a file says so in a toast.
-    pub(crate) fn open_link(&mut self, ctx: &egui::Context, from: &str, target: &str) {
+    /// A web address has already been opened by the document. A link in a rendered `view` opens a document or a notebook
+    /// rendered too. A target that is not a file says so in a toast.
+    fn open_link(
+        &mut self,
+        ctx: &egui::Context,
+        (view, from): (Option<ViewId>, &str),
+        target: &str,
+    ) {
         if target.starts_with("data:") {
             return self.open_clip(ctx, from, target);
         }
-        let file = target.split('#').next().unwrap_or_default();
-        if ui::code::web(target) || file.is_empty() {
+        if ui::code::web(target) {
             return;
         }
-        let path = crate::workspace::paths::linked(from, file);
-        match path.is_file() {
-            true => self.open(ctx, &FilePath::from(path), false),
-            false => (self.window.shared.toasts)
-                .push(Err(format!("Could not open\n`{target}`, which is not a file"))),
+        let (file, heading) = target.split_once('#').unwrap_or((target, ""));
+        let mut shown = view;
+        if !file.is_empty() {
+            let path = paths::linked(from, file);
+            if !path.is_file() {
+                let why = format!("Could not open\n`{target}`, which is not a file");
+                return self.window.shared.toasts.push(Err(why));
+            }
+            let path = FilePath::from(path);
+            let tabs = &self.window.tabs;
+            let rendered = |preview: &&Preview| {
+                matches!(preview.command, Command::ShowDocument | Command::ShowNotebook)
+            };
+            let from_tab = view.and_then(|view| tabs.tab_by_id(view));
+            let from_rendered = from_tab.and_then(|tab| tab.shows(tabs.doc_of(tab)));
+            self.open(ctx, &path, false);
+            let tabs = &mut self.window.tabs;
+            shown = tabs.active();
+            let preview = tabs.kind(&path).and_then(|kind| kind.filetype().preview);
+            if from_rendered.as_ref().is_some_and(rendered)
+                && let Some(preview) = preview.filter(rendered)
+                && let Some(tab) = shown.and_then(|view| tabs.tab_mut(view))
+            {
+                tab.show_in(Some(preview));
+            }
+        }
+        if !heading.is_empty() {
+            self.window.seeking = shown.map(|view| (view, heading.to_string()));
+            ctx.request_repaint();
+        }
+    }
+
+    /// Brings `view` of `path` to the heading that a link named.
+    ///
+    /// The code puts its caret there, and a rendered view only scrolls.
+    fn seek_heading(&mut self, view: ViewId, path: &str) {
+        let Root { window, extensions, .. } = self;
+        let Some((_, name)) = window.seeking.take_if(|(seeking, _)| *seeking == view) else {
+            return;
+        };
+        let Some((tab, Some(doc))) = window.tabs.tab_doc_mut(view) else { return };
+        let Some(headings) = doc.kind().and_then(|kind| kind.filetype().headings) else { return };
+        let name = String::from_utf8(paths::unescaped(&name)).unwrap_or(name).to_lowercase();
+        let found = headings(&String::from(doc.text())).into_iter().find(|(n, _)| *n == name);
+        let Some((_, line)) = found else {
+            let why = format!(
+                "Could not find\n`#{name}`, which is not a heading of `{}`",
+                paths::title(path)
+            );
+            return window.shared.toasts.push(Err(why));
+        };
+        match tab.shows(Some(doc)) {
+            None => window.revealing.request(Some(view), (line, 0)..(line, 0), true),
+            Some(preview) if preview.build.is_some() => {
+                tab.views.scroll.target = Some(Spot::Line(line as f32).into());
+            }
+            Some(_) => {
+                let at = doc.text().line_to_char(line);
+                extensions.notebook.cells_views.entry(view).or_default().seeking = Some(at);
+            }
         }
     }
 
@@ -2502,6 +2563,7 @@ impl Root {
             }
             return;
         }
+        self.seek_heading(id, path);
         let folder = self.window.folder_of(path);
         let context = self.window.context(path).and_then(|c| c.path().map(Path::to_path_buf));
         if preview.build.is_some() {
@@ -2614,7 +2676,7 @@ impl Root {
                 Effect::Configure(tool, typed) => extensions.tool_form.open(window, tool, typed),
                 Effect::NewUntitled(text) => window.new_untitled_with(&ctx, &text),
                 Effect::Reveal { path, at } => self.reveal((path, at..at), false),
-                Effect::OpenLink(target) => self.open_link(&ctx, path, &target),
+                Effect::OpenLink(target) => self.open_link(&ctx, (view, path), &target),
                 Effect::Command(command) => {
                     self.run_command(&ctx, command, view.map_or(On::Shown, On::View))
                 }
@@ -2750,21 +2812,23 @@ impl Root {
                 ..NameSpan::going(range.clone())
             })
             .collect();
-        // Where no server says what a name is, the spans that lead somewhere for certain go to their places.
-        if names.is_empty() {
-            let spans = self.references(doc).into_iter();
-            names.extend(spans.map(|(range, _)| NameSpan::going(range)));
-        }
+        // The spans that lead somewhere for certain go to their places.
+        names.extend(self.references(doc).into_iter().map(|(range, leads)| match leads {
+            Leads::Link(_) => NameSpan::link(range),
+            Leads::Line(_) | Leads::File(_) => NameSpan::going(range),
+        }));
+        names.sort_by_key(|name| name.range.start);
         // The span that the server's hover describes is a name of its own, in place of those it overlaps.
         if let Some((range, documented)) = hover {
             let overlaps = |n: &NameSpan| n.range.end > range.start && n.range.start < range.end;
             let defines = names.iter().any(|n| overlaps(n) && n.defines);
             let foreign = names.iter().any(|n| overlaps(n) && n.foreign);
+            let link = names.iter().any(|n| overlaps(n) && n.link);
             names.retain(|n| !overlaps(n));
             let at = names.partition_point(|n| n.range.start < range.start);
             names.insert(
                 at,
-                NameSpan { range, doc: Some(documented), goes: true, defines, foreign },
+                NameSpan { range, doc: Some(documented), goes: true, defines, foreign, link },
             );
         }
         // Two runs sorted by start, which a sort merges in one pass. A preview of another kind drops the server's colors.
@@ -2791,17 +2855,20 @@ impl Root {
 
     /// Collects spans in `doc` that lead somewhere without a server.
     ///
+    /// Only links count in a file that has a server.
+    ///
     /// A file past [`Limits::frame_bytes`] is not read, since this reads every line on the frame.
     fn references(&self, doc: &Doc) -> Vec<(Range<usize>, Leads)> {
         let Some(leads) = doc.kind().and_then(|k| k.filetype().leads) else { return Vec::new() };
-        if doc.text().len_bytes() > self.window.shared.limits.frame_bytes
-            || self.extensions.servers.server_of(&self.window, doc.path()).is_some()
-        {
+        if doc.text().len_bytes() > self.window.shared.limits.frame_bytes {
             return Vec::new();
         }
+        let served = self.extensions.servers.server_of(&self.window, doc.path()).is_some();
         let text = String::from(doc.text());
         let lines: Vec<&str> = text.split('\n').map(|l| l.trim_end_matches('\r')).collect();
-        leads(&lines, &self.window.folder_of(doc.path()), doc.path())
+        let mut spans = leads(&lines, &self.window.folder_of(doc.path()), doc.path());
+        spans.retain(|(_, leads)| !served || matches!(leads, Leads::Link(_)));
+        spans
     }
 
     /// Requests from the server of `path` where the name at char `at` of its text is defined, or goes where it leads without one.
@@ -2818,6 +2885,14 @@ impl Root {
                     (FilePath::from(path), (line.min(doc.text().len_lines() - 1), 0))
                 }
                 Leads::File(file) => (file, (0, 0)),
+                Leads::Link(target) => {
+                    let ctx = self.window.ctx.clone();
+                    if ui::code::web(&target) {
+                        ctx.open_url(egui::OpenUrl::new_tab(target));
+                        return;
+                    }
+                    return self.open_link(&ctx, (self.window.tabs.active(), path), &target);
+                }
             };
             return self.reveal((file, at..at), false);
         }
@@ -2825,6 +2900,7 @@ impl Root {
     }
 
     fn code(&mut self, ui: &mut Ui, (view, path): (ViewId, &str)) {
+        self.seek_heading(view, path);
         let (revealed, folder) = (self.revealed(view, path), self.window.folder_of(path));
         let reveal = revealed.as_ref().map(|range| range.start);
         let Root { window, extensions, .. } = self;

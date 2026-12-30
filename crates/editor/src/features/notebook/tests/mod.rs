@@ -1268,6 +1268,77 @@ fn a_markdown_cell_clicked_from_the_cell_below_stays_selected() {
 }
 
 #[test]
+fn a_link_in_a_markdown_cell_opens_with_cmd_in_the_cell_and_in_the_notebooks_code() {
+    let cell = "# See [b](b.md) or https://example.com/ now";
+    let text = format!("# %%\nx = 1\n\n# %% [markdown]\n# é\n{cell}\n\n# %%\ny = 1\n");
+    let web = egui::OutputCommand::OpenUrl(egui::OpenUrl::new_tab("https://example.com/"));
+    for as_code in [false, true] {
+        let files = [("n.py", text.as_str()), ("b.md", "b\n")];
+        let name = if as_code { "notebook-link-code" } else { "notebook-link-cell" };
+        let (screen, mut app) = opened_in(name, &files, "n.py");
+        if as_code {
+            app.run_command(
+                &screen.ctx,
+                crate::window::Command::ShowCode,
+                crate::window::On::Shown,
+            );
+        }
+        let shot = screen.draw(Vec::new(), |ui| app.draw(ui));
+        let start = if as_code {
+            cell
+        } else {
+            let see = shot.texts.iter().find(|text| text.text.contains("See b"));
+            let see = see.unwrap().rect.left_center() + egui::vec2(4.0, 0.0);
+            for events in ui::testing::click_frames(see) {
+                screen.draw(events, |ui| app.draw(ui));
+            }
+            &cell[2..]
+        };
+        let events = || vec![egui::Event::ModifiersChanged(egui::Modifiers::COMMAND)];
+        let shot = screen.draw(events(), |ui| app.draw(ui));
+        let line = shot.texts.iter().find(|text| text.text.contains(start));
+        let line = line.unwrap_or_else(|| panic!("as code: {as_code}: {shot:?}"));
+        let shape = shot.text_shape(&line.text);
+        let at = |word: &str| {
+            let byte = line.text.find(word).unwrap();
+            let char = egui::text::CCursor::new(line.text[..byte].chars().count());
+            shape.pos + shape.galley.pos_from_cursor(char).center().to_vec2() + egui::vec2(2.0, 0.0)
+        };
+        let mut click = |word: &str| {
+            let mut output = Vec::new();
+            for click in ui::testing::click_frames(at(word)) {
+                let events = events().into_iter().chain(click).collect();
+                output.push(screen.output(events, |ui| app.draw(ui)));
+            }
+            output
+        };
+        let output = click("example");
+        assert!(output.iter().any(|o| o.commands.contains(&web)), "as code: {as_code}");
+        assert_eq!(output[2].cursor_icon, egui::CursorIcon::PointingHand);
+        click("b.md");
+        assert!(app.tabs.contains(&app.at("b.md")), "as code: {as_code}");
+    }
+}
+
+#[test]
+fn a_link_to_a_heading_in_another_cell_scrolls_to_it_without_typing_in_it() {
+    let cells = "# %%\nx = 1\n\n".repeat(40);
+    let text = format!(
+        "# %% [markdown]\n# [down](#far-below)\n\n{cells}# %% [markdown]\n# words\n#\n# ## Far below\n\n{cells}"
+    );
+    let (screen, mut app) = opened_notebook("notebook-heading", &text);
+    let shot = screen.draw(Vec::new(), |ui| app.draw(ui));
+    for events in
+        ui::testing::click_frames(shot.find("down").rect.left_center() + egui::vec2(4.0, 0.0))
+    {
+        screen.draw(events, |ui| app.draw(ui));
+    }
+    draw_until(&screen, &mut app, |shot| {
+        shot.has("Far below") && shot.find("Far below").rect.top() < 200.0
+    });
+}
+
+#[test]
 fn a_cell_typed_into_code_that_does_not_parse_still_supplies_the_names_that_it_bound() {
     let text = "# %%\nx = 1\n# %%\nprint(x)\n";
     let (_, mut notebook, mut doc) = ran_all("notebook-unparsed", text);

@@ -14,6 +14,8 @@
 //! Any other tag is dropped and its text kept, as a browser shows the text of an element that it does not know.
 //! A comment is dropped, and so is the text of a `<script>` or a `<style>`.
 
+use std::ops::Range;
+
 use pulldown_cmark::{CowStr, Event, HeadingLevel, LinkType, Tag, TagEnd};
 
 use crate::media::Media;
@@ -91,15 +93,22 @@ pub(super) struct Reader {
 impl Reader {
     /// Reads the raw HTML of one event or of a whole HTML block into steps.
     pub(super) fn steps(&mut self, html: &str) -> Vec<Step<'static>> {
-        let mut steps = Vec::new();
+        self.steps_with_ranges(html).into_iter().map(|(_, step)| step).collect()
+    }
+
+    /// Reads raw HTML into steps and the bytes that each step stands for.
+    pub(super) fn steps_with_ranges(&mut self, html: &str) -> Vec<(Range<usize>, Step<'static>)> {
+        let (mut found, mut steps) = (Vec::new(), Vec::new());
         let mut rest = html;
         while !rest.is_empty() {
-            let Some(at) = rest.find('<') else {
-                self.text(rest, &mut steps);
-                break;
-            };
-            self.text(&rest[..at], &mut steps);
-            rest = &rest[at..];
+            let start = html.len() - rest.len();
+            let at = rest.find('<').unwrap_or(rest.len());
+            if at > 0 {
+                self.text(&rest[..at], &mut steps);
+                found.extend(steps.drain(..).map(|step| (start..start + at, step)));
+                rest = &rest[at..];
+                continue;
+            }
             if let Some(after) = rest.strip_prefix("<!--") {
                 rest = after.find("-->").map_or("", |end| &after[end + 3..]);
                 continue;
@@ -114,8 +123,10 @@ impl Reader {
                     rest = &rest[1..];
                 }
             }
+            let end = html.len() - rest.len();
+            found.extend(steps.drain(..).map(|step| (start..end, step)));
         }
-        steps
+        found
     }
 
     /// Whether an `<audio>` or a `<video>` is open.

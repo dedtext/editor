@@ -13,8 +13,10 @@ mod html;
 mod image;
 mod inlay;
 mod lines;
+mod links;
 pub use html::first_media;
 pub use image::{CodeFence, ImageState, Images, Request, media_name};
+pub use links::{headings, links};
 mod query;
 pub mod recall;
 mod scrollbar;
@@ -255,12 +257,19 @@ pub struct NameSpan {
     pub defines: bool,
     /// Whether it comes from a library outside the project, so that its menu does not offer Rename Symbol….
     pub foreign: bool,
+    /// Whether it is a link, so that its menu offers Open Link.
+    pub link: bool,
 }
 
 impl NameSpan {
     /// Makes a span of `range` that goes to its definition and has no doc.
     pub fn going(range: Range<usize>) -> NameSpan {
-        NameSpan { range, doc: None, goes: true, defines: false, foreign: false }
+        NameSpan { range, doc: None, goes: true, defines: false, foreign: false, link: false }
+    }
+
+    /// Makes a span of `range` that opens a link and cannot be renamed.
+    pub fn link(range: Range<usize>) -> NameSpan {
+        NameSpan { foreign: true, link: true, ..NameSpan::going(range) }
     }
 }
 
@@ -1760,14 +1769,16 @@ pub(crate) fn spans(
         let (run, y) = (run.translate(origin.to_vec2()), origin.y + baseline + 2.5);
         painter.hline(run.x_range(), y, Stroke::new(1.0, t.accent.gamma_multiply(0.5)));
     }
+    let target = linked(ui, &text, origin, links);
+    // The label shows the text cursor over its words, so the hand over a link is set after it.
+    inside.put(Rect::from_min_size(at, text.size()), Label::new(text));
     let mut clicked = None;
-    if let Some(target) = linked(ui, &text, origin, links) {
+    if let Some(target) = target {
         ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
         if ui.input(|i| i.pointer.primary_clicked()) {
             clicked = Some(target.to_string());
         }
     }
-    inside.put(Rect::from_min_size(at, text.size()), Label::new(text));
     clicked
 }
 
@@ -2079,7 +2090,7 @@ fn parse(ui: &Ui, text: &str, prose: &Prose) -> Vec<Part> {
     use pulldown_cmark::Options;
     let options = Options::ENABLE_TABLES | Options::ENABLE_GFM;
     let events = pulldown_cmark::Parser::new_ext(text, options);
-    for (event, range) in events.into_offset_iter() {
+    for (event, range) in pulldown_cmark::TextMergeWithOffset::new(events.into_offset_iter()) {
         // A part that the event before pushed starts on the line where the part's first event did.
         let line = line_at(first.unwrap_or(read));
         r.parts[lined..].iter_mut().for_each(|part| part.line = line);
@@ -2205,7 +2216,7 @@ fn parse(ui: &Ui, text: &str, prose: &Prose) -> Vec<Part> {
             }
             let starts_image = matches!(event, Event::Start(Tag::Image { .. }));
             let after_break = r.job.text.ends_with('\n');
-            let mut run = |text: &str, code: bool| {
+            let mut run = |text: &str, code: bool, linked: bool| {
                 // The words after a row of images start the part of their own without the space between them.
                 let text = if r.job.is_empty() && !code { text.trim_start() } else { text };
                 let family = if strong > 0 { theme::semibold() } else { FontFamily::Proportional };
@@ -2231,25 +2242,37 @@ fn parse(ui: &Ui, text: &str, prose: &Prose) -> Vec<Part> {
                         line.map(|line| line - 2.0 * rise + body_height - code_height);
                     format.font_id.size = smaller.size;
                 }
-                if link.is_some() {
+                if linked {
                     format.color = t.accent;
                 }
                 if underlined > 0 {
                     format.underline = Stroke::new(1.0, format.color);
                 }
                 append(&mut r.job, text, format, code);
+                let chars = start..r.job.text.chars().count();
                 if code && prose.inline {
-                    r.codes.push(start..r.job.text.chars().count());
+                    r.codes.push(chars.clone());
                 }
+                chars
             };
+            let linked = link.is_some();
             match event {
                 Event::Text(s) if code.is_some() => code.iter_mut().for_each(|c| c.0.push_str(&s)),
-                Event::Text(s) => run(&s, false),
-                Event::Code(s) => run(&s, true),
+                Event::Text(s) => {
+                    let mut end = 0;
+                    let bare = if linked { Vec::new() } else { links::addresses(&s) };
+                    for (address, target) in bare {
+                        run(&s[end..address.start], false, false);
+                        end = address.end;
+                        r.links.push((run(&s[address], false, true), target));
+                    }
+                    run(&s[end..], false, linked);
+                }
+                Event::Code(s) => _ = run(&s, true, linked),
                 // A line of source after a break, such as `<br>`, starts its line without a space.
                 Event::SoftBreak if after_break => {}
-                Event::SoftBreak => run(" ", false),
-                Event::HardBreak => run("\n", false),
+                Event::SoftBreak => _ = run(" ", false, linked),
+                Event::HardBreak => _ = run("\n", false, linked),
                 Event::Start(Tag::Heading { level, .. }) => {
                     let step = match level {
                         HeadingLevel::H1 => 0,

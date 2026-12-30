@@ -72,6 +72,9 @@ impl Spot {
         let Some((_, k)) = &self.name else { return Vec::new() };
         let name = k.map(|k| &editor.names[k]);
         let (defines, foreign) = name.map_or((false, false), |n| (n.defines, n.foreign));
+        if name.is_some_and(|n| n.link) {
+            return vec![Action::new(Pick::Define, "Open Link")];
+        }
         let define = Action::new(Pick::Define, "Go to Definition").muted(editor.waiting);
         let rename = Action::new(Pick::Rename, "Rename Symbol…").muted(editor.waiting);
         let define = (!defines).then_some(define);

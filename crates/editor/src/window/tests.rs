@@ -1846,6 +1846,132 @@ fn a_video_moved_to_a_window_with_a_folder_leaves_that_window_as_it_is() {
     assert_eq!(sizes, Vec::<egui::Vec2>::new());
 }
 
+#[test]
+fn a_link_in_the_text_of_a_markdown_file_shows_the_hand_and_opens_only_with_cmd() {
+    let text = "See [b](docs/b.md) or https://example.com/ or [end](#the-end)\n\n# The end\n";
+    let files = [("a.md", text), ("docs/b.md", "b\n")];
+    let (screen, mut app) = opened_in("markdown-links", &files, "a.md");
+    let shot = screen.draw(Vec::new(), |ui| app.draw(ui));
+    let line = shot.text_starting("See [b]");
+    let at = |word: &str| {
+        let char = egui::text::CCursor::new(text.find(word).unwrap());
+        line.pos + line.galley.pos_from_cursor(char).center().to_vec2() + egui::vec2(2.0, 0.0)
+    };
+    let mut cursor = |word: &str, modifiers| {
+        let moved =
+            vec![egui::Event::ModifiersChanged(modifiers), egui::Event::PointerMoved(at(word))];
+        screen.output(moved.clone(), |ui| app.draw(ui));
+        screen.output(moved, |ui| app.draw(ui)).cursor_icon
+    };
+    let (none, command) = (egui::Modifiers::NONE, egui::Modifiers::COMMAND);
+    for word in ["b.md", "https", "example", "#the"] {
+        assert_eq!(cursor(word, none), egui::CursorIcon::Text, "{word}");
+        assert_eq!(cursor(word, command), egui::CursorIcon::PointingHand, "{word}");
+    }
+    assert_eq!(cursor("or", command), egui::CursorIcon::Text);
+
+    let click = |app: &mut Root, word: &str, modifiers| {
+        let mut commands = Vec::new();
+        for mut events in ui::testing::click_frames(at(word)) {
+            events.insert(0, egui::Event::ModifiersChanged(modifiers));
+            commands.extend(screen.output(events, |ui| app.draw(ui)).commands);
+        }
+        commands
+    };
+    let web = egui::OutputCommand::OpenUrl(egui::OpenUrl::new_tab("https://example.com/"));
+    assert!(!click(&mut app, "example", none).contains(&web));
+    assert!(click(&mut app, "example", command).contains(&web));
+    let path = app.at("a.md");
+    click(&mut app, "#the", command);
+    until(&screen, &mut app, |app| selection(app, &path).1 == text.find("# The").unwrap());
+    click(&mut app, "b.md", none);
+    assert!(!app.tabs.contains(&app.at("docs/b.md")));
+    click(&mut app, "b.md", command);
+    assert!(app.tabs.contains(&app.at("docs/b.md")));
+}
+
+#[test]
+fn a_link_to_a_heading_scrolls_a_rendered_file_and_says_where_there_is_no_such_heading() {
+    let text = format!(
+        "[down](#far-below) and [lost](#nowhere)\n\n{}# Far below\n\n{}",
+        "Words.\n\n".repeat(80),
+        "More.\n\n".repeat(80)
+    );
+    let (screen, mut app) = opened_in("markdown-heading", &[("a.md", &text)], "a.md");
+    app.run_command(&screen.ctx, Command::ShowDocument, On::Shown);
+    draw_until(&screen, &mut app, |shot| shot.starts("down and"));
+    let shot = screen.draw(Vec::new(), |ui| app.draw(ui));
+    let line = shot.text_starting("down and");
+    let at = |char: usize| {
+        let char = egui::text::CCursor::new(char);
+        line.pos + line.galley.pos_from_cursor(char).center().to_vec2() + egui::vec2(2.0, 0.0)
+    };
+    for events in ui::testing::click_frames(at(10)) {
+        screen.draw(events, |ui| app.draw(ui));
+    }
+    draw_until(&screen, &mut app, |shot| shot.texts().iter().any(|t| t.contains("#nowhere")));
+    for events in ui::testing::click_frames(at(1)) {
+        screen.draw(events, |ui| app.draw(ui));
+    }
+    draw_until(&screen, &mut app, |shot| {
+        shot.has("Far below") && shot.find("Far below").rect.top() < 120.0
+    });
+}
+
+#[test]
+fn a_link_to_a_heading_of_another_file_opens_it_at_the_heading() {
+    let text = "a\n\n# Second part\n";
+    let files = [("a.md", "[b](b.md#second-part)\n"), ("b.md", text)];
+    let (screen, mut app) = opened_in("markdown-heading-of-another", &files, "a.md");
+    let view = app.tabs.active();
+    app.apply(view, [crate::window::Effect::OpenLink("b.md#second-part".into())]);
+    let path = app.at("b.md");
+    until(&screen, &mut app, |app| {
+        app.tabs.doc(&path).is_some() && selection(app, &path).1 == text.find('#').unwrap()
+    });
+}
+
+#[test]
+fn a_link_in_a_rendered_file_to_a_heading_of_another_scrolls_that_one_rendered() {
+    let text = format!("{0}# Far below\n\n{0}", "Words.\n\n".repeat(80));
+    let files = [("a.md", "a\n"), ("b.md", text.as_str())];
+    let (screen, mut app) = opened_in("rendered-heading-of-another", &files, "a.md");
+    let view = app.tabs.active().unwrap();
+    app.window.show_view(Command::ShowDocument, view);
+    app.apply(Some(view), [crate::window::Effect::OpenLink("b.md#far-below".into())]);
+    draw_until(&screen, &mut app, |shot| {
+        shot.has("Far below") && shot.find("Far below").rect.top() < 120.0
+    });
+}
+
+#[test]
+fn a_link_from_a_rendered_file_opens_a_document_rendered_and_one_from_code_opens_its_code() {
+    let files = [
+        ("a.md", "a\n"),
+        ("b.md", "b\n"),
+        ("c.tex", "\\documentclass{article}\n\\begin{document}\nc\n\\end{document}\n"),
+        ("d.rs", "d\n"),
+        ("e.py", "# %%\ne = 1\n"),
+    ];
+    let (screen, mut app) = opened_in("link-rendered", &files, "a.md");
+    let from = app.tabs.active();
+    let follow = |app: &mut Root, target: &str| {
+        app.apply(from, [crate::window::Effect::OpenLink(target.into())]);
+        let path = app.at(target);
+        until(&screen, app, |app| app.tabs.doc(&path).is_some());
+        let tab = app.tabs.tab(&path).unwrap();
+        tab.shows(app.tabs.doc(&path)).map(|preview| preview.command)
+    };
+    // Each file stays open, so that a later link finds it as its code.
+    assert_eq!(follow(&mut app, "b.md"), None);
+    app.tabs.tab_mut(from.unwrap()).unwrap().transient = false;
+    app.window.show_view(Command::ShowDocument, from.unwrap());
+    assert_eq!(follow(&mut app, "b.md"), Some(Command::ShowDocument));
+    assert_eq!(follow(&mut app, "c.tex"), Some(Command::ShowDocument));
+    assert_eq!(follow(&mut app, "e.py"), Some(Command::ShowNotebook));
+    assert_eq!(follow(&mut app, "d.rs"), None);
+}
+
 #[cfg(not(feature = "webview"))]
 #[test]
 fn a_web_page_opens_in_the_systems_browser_where_the_build_has_no_webview() {
