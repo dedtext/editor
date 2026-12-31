@@ -110,6 +110,12 @@ impl Listing {
             excludes.map(|(file, at)| (file.relocated(from, to).unwrap_or(file), at)).collect();
     }
 
+    /// Whether git ignores `path` or a folder around it.
+    pub fn ignores(&self, path: &str) -> bool {
+        let mut folders = path.match_indices('/').map(|(at, _)| &path[..=at]);
+        self.ignored.contains(path) || folders.any(|folder| self.ignored.contains(folder))
+    }
+
     /// Whether the walk entered `folder`. The path has no `/` at its end.
     pub fn entered(&self, folder: &str) -> bool {
         let path = format!("{folder}/");

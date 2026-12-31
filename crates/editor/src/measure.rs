@@ -2340,13 +2340,12 @@ fn idle_frames(on: (&str, &Screen), app: &mut Root, time: &mut f64, name: &str) 
 /// Times only the search job over the files under `root`.
 fn search_job(case: &str, root: &std::path::Path) {
     let listing = list(root, usize::MAX, &|| false).unwrap();
-    let paths = std::sync::Arc::new(listing.paths);
     for word in ["value", "needle_token"] {
         let query = ui::code::Query { text: word.into(), ..Default::default() };
         let corpus = Corpus {
             folders: vec![root.to_owned()],
-            paths: paths.clone(),
-            ignored: listing.ignored.clone(),
+            walked: listing.files.clone(),
+            opened: Default::default(),
             open: crate::features::search::Open::new(),
         };
         let ctx = egui::Context::default();

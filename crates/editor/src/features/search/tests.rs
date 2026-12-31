@@ -73,9 +73,13 @@ fn a_search_reads_open_files_and_leaves_out_ignored_filtered_and_binary_ones() {
     let large = "foo\n".repeat(crate::features::search::LARGEST as usize / 4 + 1);
     let open =
         [(a.clone(), (3, ropey::Rope::from("foo foo\n"))), (at("g.txt"), (4, large.into()))].into();
-    let paths = std::sync::Arc::new(listing.paths);
     let folders = vec![root.clone()];
-    let corpus = crate::features::search::Corpus { folders, paths, ignored: listing.ignored, open };
+    let corpus = crate::features::search::Corpus {
+        folders,
+        walked: listing.files,
+        opened: Default::default(),
+        open,
+    };
     let query = ui::code::Query { text: "foo".into(), ..Default::default() };
     let mut work = work::Work::start(&egui::Context::default(), None, move |job| {
         crate::features::search::search(&corpus, &query, "!*.md", job)
@@ -307,6 +311,82 @@ fn the_tree_filter_narrows_the_files_that_find_in_workspace_searches() {
     }
     screen.draw(vec![egui::Event::Text("!src".into())], |ui| app.draw(ui));
     until(&screen, &mut app, |app| app.extensions.search.counts() == Some((2, 2)));
+}
+
+/// The files of a workspace in which `foo` matches once in a tracked file and once in each file of ignored folders.
+const IGNORED: [(&str, &str); 6] = [
+    (".gitignore", "forks/\n"),
+    ("c.txt", "foo\n"),
+    ("z.txt", ""),
+    ("forks/notes/one.md", "foo\n"),
+    ("forks/notes/two.md", "foo\n"),
+    ("forks/shut/three.md", "foo\n"),
+];
+
+/// Lists the files with matches by their paths inside the workspace.
+fn found_files(app: &Root) -> Vec<String> {
+    let results = &app.extensions.search.searching.as_ref().unwrap().results;
+    results.iter().map(|found| app.window.relative(&found.path).to_owned()).collect()
+}
+
+#[test]
+fn find_in_workspace_searches_the_files_of_an_ignored_folder_that_shows_an_open_file() {
+    let (screen, mut app) = workspace("find-open-ignored", &IGNORED);
+    find_everywhere(&screen, &mut app, "foo", (1, 1));
+    opened(&screen, &mut app, "forks/notes/one.md");
+    find_everywhere(&screen, &mut app, "foo", (3, 3));
+    assert_eq!(found_files(&app), ["c.txt", "forks/notes/one.md", "forks/notes/two.md"]);
+}
+
+#[test]
+fn an_ignored_folder_that_closes_is_searched_until_the_next_find_in_workspace() {
+    let (screen, mut app) = workspace("find-shut-ignored", &IGNORED);
+    opened(&screen, &mut app, "forks/notes/one.md");
+    find_everywhere(&screen, &mut app, "foo", (3, 3));
+    opened(&screen, &mut app, "z.txt");
+    until(&screen, &mut app, |app| app.extensions.tree.contents.is_empty());
+    frames(&screen, &mut app, vec![]);
+    let searching = app.extensions.search.searching.as_ref().unwrap();
+    assert!(!searching.outdated, "the search started again");
+    assert_eq!(found_files(&app).len(), 3);
+    // The file of the tab left open is still searched.
+    find_everywhere(&screen, &mut app, "foo", (2, 2));
+    assert_eq!(found_files(&app), ["c.txt", "forks/notes/one.md"]);
+}
+
+#[test]
+fn replace_all_leaves_out_ignored_files_until_one_is_brought_back() {
+    let (screen, mut app) = workspace("replace-ignored", &IGNORED);
+    opened(&screen, &mut app, "forks/notes/one.md");
+    find_everywhere(&screen, &mut app, "foo", (3, 3));
+    let replace = ui::testing::key(egui::Key::H, Modifiers::COMMAND | Modifiers::SHIFT);
+    frames(&screen, &mut app, vec![vec![replace], vec![egui::Event::Text("bar".into())]]);
+    click_on(&screen, &mut app, "Replace all");
+    draw_until(&screen, &mut app, |shot| shot.has("Replace 1 match in 1 file?"));
+    frames(&screen, &mut app, vec![vec![ui::testing::key(egui::Key::Escape, Modifiers::NONE)]]);
+    let two = app.at("forks/notes/two.md");
+    app.extensions.search.searching.as_mut().unwrap().toggle(&two, None);
+    click_on(&screen, &mut app, "Replace all");
+    draw_until(&screen, &mut app, |shot| shot.has("Replace 2 matches in 2 files?"));
+    click_on(&screen, &mut app, "Replace");
+    until(&screen, &mut app, |app| {
+        let read = |path: &str| std::fs::read_to_string(app.root().join(path)).unwrap();
+        read("forks/notes/two.md") == "bar\n" && read("c.txt") == "bar\n"
+    });
+    assert_eq!(app.text("forks/notes/one.md").text(), "foo\n");
+}
+
+#[test]
+fn a_line_brought_back_in_a_file_left_out_leaves_out_its_other_lines() {
+    let (screen, mut app) = workspace("replace-line", &FOO);
+    find_everywhere(&screen, &mut app, "foo", (3, 2));
+    let path = app.at("src/b.txt");
+    let searching = app.extensions.search.searching.as_mut().unwrap();
+    searching.toggle(&path, None);
+    searching.toggle(&path, Some(1));
+    let found = searching.results.iter().find(|found| found.path == path).unwrap();
+    let lines: Vec<usize> = searching.included(found).map(|hit| hit.start.0).collect();
+    assert_eq!(lines, [1]);
 }
 
 #[test]

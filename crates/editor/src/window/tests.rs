@@ -514,10 +514,17 @@ fn go_to_file_lists_the_same_files_for_a_query_typed_a_char_at_a_time_and_then_e
 }
 
 #[test]
-fn go_to_file_leaves_out_an_ignored_folder_that_the_tree_shows_open() {
+fn go_to_file_lists_the_files_of_an_ignored_folder_only_while_the_tree_shows_it_open() {
     let (screen, mut app) = window("open-ignored", &RANKED);
     clicked_with(&screen, &mut app, "build", Modifiers::NONE);
     draw_until(&screen, &mut app, |shot| shot.has("out") || shot.has("build/out"));
+    let app_log = ("build/out/app.log".to_string(), true);
+    until(&screen, &mut app, |app| app.extensions.tree.contents.len() == 2);
+    assert_eq!(gone_to(&screen, &mut app, "app.l"), [app_log]);
+    frames(&screen, &mut app, vec![vec![press(egui::Key::Escape)]]);
+    let out = app.at("build/out").to_string();
+    app.extensions.tree.fold(&out);
+    until(&screen, &mut app, |app| !app.extensions.tree.contents.contains_key(&out));
     assert_eq!(gone_to(&screen, &mut app, "app.log"), []);
 }
 

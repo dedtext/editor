@@ -332,8 +332,12 @@ impl FileTree {
     /// Keeps `listing` as the findings of the last walk of `folders`.
     ///
     /// A folder that the walk entered no longer needs a listing of its own.
-    pub(crate) fn list(&mut self, listing: files::Listing, folders: &[PathBuf]) {
+    pub(crate) fn list(&mut self, mut listing: files::Listing, folders: &[PathBuf]) {
         if listing != self.listing {
+            // Find in Workspace searches again once it is given other files.
+            if listing.files == self.listing.files {
+                listing.files = Arc::clone(&self.listing.files);
+            }
             self.listing = listing;
             self.contents.retain(|folder, _| !self.listing.entered(folder));
             self.open_ignored.retain(|folder| !self.listing.entered(folder));
@@ -405,23 +409,22 @@ impl FileTree {
 
     /// Collects what Go to File searches.
     ///
-    /// The files of an open folder that no walk entered are among them, though not those of a folder that git ignores.
+    /// The files of an open folder that no walk entered are among them. An ignored folder does not give its own folders.
     fn find_destinations(&self) -> Destinations {
-        let Listing { files, ignored, pending, .. } = &self.listing;
+        let Listing { files, pending, .. } = &self.listing;
         let mut folders: Vec<Arc<str>> = pending.iter().map(|p| Arc::from(p.as_str())).collect();
-        if folders.is_empty() {
+        if folders.is_empty() && self.contents.is_empty() {
             return Destinations { entries: Arc::clone(files), folders };
         }
         let mut entries = files.to_vec();
         for (folder, children) in &self.contents {
-            let folder = format!("{folder}/");
-            if folder.match_indices('/').any(|(at, _)| ignored.contains(&folder[..=at])) {
-                continue;
-            }
+            let ignored = self.listing.ignores(&format!("{folder}/"));
             let (inner, files): (Vec<_>, Vec<_>) =
                 children.paths.iter().cloned().partition(|path| path.ends_with('/'));
-            folders.extend(inner);
-            entries.extend(files.into_iter().map(|path| (path, false)));
+            if !ignored {
+                folders.extend(inner);
+            }
+            entries.extend(files.into_iter().map(|path| (path, ignored)));
         }
         entries.extend(folders.iter().map(|path| (Arc::clone(path), false)));
         Destinations { entries: Arc::new(entries), folders }

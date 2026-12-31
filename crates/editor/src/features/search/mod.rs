@@ -1,11 +1,12 @@
 //! Finding a query in every file of the workspace off the frame.
 //!
-//! An open file is searched in its open text, and any other file as it is on disk. The files that git ignores are left
-//! out, as are a file larger than [`LARGEST`] and one that is not UTF-8 text.
+//! An open file is searched in its open text, and any other file as it is on disk. A file that git
+//! ignores is left out unless it is open or directly in a folder that the tree shows open. A file larger than
+//! [`LARGEST`] is left out too, as is one that is not UTF-8 text.
 
 pub(crate) mod workspace;
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, HashMap};
 use std::ops::Range;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -57,16 +58,18 @@ pub struct Hits {
 /// The text and version of every open file.
 pub type Open = HashMap<FilePath, (i32, Rope)>;
 
-/// The open files and the files of the folder that git does not ignore.
+/// The files that a search reads.
 pub struct Corpus {
     /// The folders of the workspace, inside which a filter matches a path.
     pub folders: Vec<PathBuf>,
-    /// The sorted paths of the last walk.
-    pub paths: Arc<Vec<Arc<str>>>,
-    /// The paths that git ignores.
-    pub ignored: BTreeSet<String>,
+    /// The files of the last walk. The flag is whether git ignores the file.
+    pub walked: Arc<Vec<(Arc<str>, bool)>>,
+    pub opened: OpenedFolders,
     pub open: Open,
 }
+
+/// The files directly in each folder that the tree shows open and that no walk entered, such as an ignored one.
+pub type OpenedFolders = BTreeMap<String, Vec<Arc<str>>>;
 
 impl Corpus {
     /// The files to search that pass `filter`.
@@ -84,24 +87,18 @@ impl Corpus {
             }
         }
         let including = files::Filter::new(&including.join(" "));
-        // A folder's path ends in a `/`, so each folder that holds a path is the path up to and with one of its `/`.
-        let ignored = |path: &str| {
-            let mut folders = path.match_indices('/').map(|(at, _)| &path[..=at]);
-            self.ignored.contains(path) || folders.any(|folder| self.ignored.contains(folder))
-        };
         let passes = |path: &str| {
             let path = paths::relative(path, &self.folders);
             including.matches(path) && !excluding.iter().any(|f| f.matches(path))
         };
-        let walked = self.paths.iter().filter(|p| !p.ends_with('/') && !ignored(p) && passes(p));
-        let mut found: Vec<Arc<str>> = walked.cloned().collect();
+        let walked = self.walked.iter().filter(|(_, ignored)| !ignored).map(|(path, _)| path);
+        let candidates = walked.chain(self.opened.values().flatten()).filter(|p| passes(p));
+        let mut found: Vec<Arc<str>> = candidates.cloned().collect();
         // An open file that the last walk has not listed yet is searched too, though not a buffer or a library class.
-        let unlisted = self.open.keys().filter(|p| paths::on_disk(p) && passes(p));
-        let unlisted =
-            unlisted.filter(|p| found.binary_search_by(|f| (**f).cmp(p.as_str())).is_err());
-        let unlisted: Vec<Arc<str>> = unlisted.map(|p| Arc::from(p.as_str())).collect();
-        found.extend(unlisted);
+        let open = self.open.keys().filter(|p| paths::on_disk(p) && passes(p));
+        found.extend(open.map(|p| Arc::from(p.as_str())));
         found.sort();
+        found.dedup();
         found
     }
 }

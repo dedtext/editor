@@ -2044,8 +2044,7 @@ impl Root {
             let encode = extensions.notebook.encoder(&root, &doc);
             doc.write(ctx, &root, encode);
         }
-        let tree = &extensions.tree;
-        extensions.search.poll(window, (&tree.filter, &tree.paths, &tree.ignored));
+        extensions.search.poll(window, &extensions.tree);
         self.back_up(ctx);
         self.open_clips(ctx);
         let Root { window, extensions, .. } = self;

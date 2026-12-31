@@ -1,9 +1,11 @@
 //! Find in Workspace.
 //!
-//! - The search starts again as the query, a toggle or the files change, and as a walk finds other paths.
+//! - The search starts again as the query, a toggle or the files change, and as a walk finds other files.
+//! - An ignored folder that the tree shows open is searched until the next Find in Workspace, even once it closes.
 //! - An open file that changes after the search is searched again alone.
 //! - While the tab is shown, the tree shows only the files with matches, each with its count.
-//! - Replace All applies the replacement of every match on the page, once it is confirmed.
+//! - Replace All applies the replacement of every match on the page, once it is confirmed. It leaves out the files
+//!   that git ignores until a person brings them back.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::ops::Range;
@@ -20,7 +22,9 @@ use ui::multifile::{Multifile, Sizes, Style};
 
 use crate::document::Position;
 use crate::document::edits::{FileEdits, Messages};
-use crate::features::search::{self, Corpus, Hits};
+use crate::features::files::tree::FileTree;
+use crate::features::palette::FileCorpus;
+use crate::features::search::{self, Corpus, Hit, Hits, OpenedFolders};
 use crate::filetype::Kind;
 use crate::focus::ViewId;
 use crate::system::Limits;
@@ -48,8 +52,14 @@ struct ReplaceAll;
 #[derive(Default)]
 pub(crate) struct Searching {
     pub(crate) form: Form,
-    /// The query, the files and the paths of the walk that the running or last search read.
-    searched: Option<(Query, String, Paths)>,
+    /// The query, the filter and the files of the walk that the running or last search read.
+    searched: Option<(Query, String, FileCorpus)>,
+    /// The folders that the tree showed open at any time since the last Find in Workspace.
+    opened: OpenedFolders,
+    /// The paths of the tree when `opened` was last updated.
+    ///
+    /// It is none where `opened` starts over from the folders that the tree shows open.
+    opened_at: Option<Paths>,
     work: Option<Work<Vec<Hits>>>,
     /// The version of each open file that the search read.
     versions: HashMap<FilePath, i32>,
@@ -73,6 +83,10 @@ pub(crate) struct Searching {
     ///
     /// A line of none leaves out the whole file.
     excluded: BTreeMap<FilePath, BTreeSet<Option<usize>>>,
+    /// The files with matches that git ignores, less those that a person brought back.
+    ///
+    /// The replacement leaves them out.
+    ignored: BTreeSet<FilePath>,
     folded: BTreeSet<FilePath>,
     /// The match that the last step went to.
     current: Option<(FilePath, usize)>,
@@ -117,14 +131,39 @@ impl Searching {
 
     /// Whether the replacement leaves out the matches of `line` of `path`, or every match of `path` where it is none.
     fn excludes(&self, path: &str, line: Option<usize>) -> bool {
+        if self.form.replacing && self.ignored.contains(path) {
+            return true;
+        }
         let lines = self.excluded.get(path);
         lines.is_some_and(|lines| {
             lines.contains(&None) || line.is_some_and(|l| lines.contains(&Some(l)))
         })
     }
 
+    /// Lists the matches of `found` that the replacement changes.
+    pub(super) fn included<'a>(&'a self, found: &'a Hits) -> impl Iterator<Item = &'a Hit> {
+        let whole = !self.excludes(&found.path, None);
+        let hits = found.hits.iter().filter(move |_| whole);
+        hits.filter(|hit| !self.excludes(&found.path, Some(hit.start.0)))
+    }
+
     /// Leaves out or brings back the matches of `line` of `path` or of the whole file.
-    fn toggle(&mut self, path: &str, line: Option<usize>) {
+    ///
+    /// A line brought back in a file that is left out leaves out the other lines of the file.
+    pub(super) fn toggle(&mut self, path: &str, line: Option<usize>) {
+        if self.excludes(path, None) {
+            self.ignored.remove(path);
+            self.excluded.remove(path);
+            let found = self.results.iter().find(|found| found.path == *path);
+            if let (Some(line), Some(found)) = (line, found) {
+                let starts = found.hits.iter().map(|hit| hit.start.0);
+                let others: BTreeSet<_> = starts.filter(|&at| at != line).map(Some).collect();
+                if !others.is_empty() {
+                    self.excluded.insert(FilePath::from(path), others);
+                }
+            }
+            return;
+        }
         let lines = self.excluded.entry(FilePath::from(path)).or_default();
         if !lines.remove(&line) {
             lines.insert(line);
@@ -170,6 +209,7 @@ impl Searching {
         self.paths.clear();
         self.counts.clear();
         self.excluded.clear();
+        self.ignored.clear();
         (self.layout, self.current, self.rows_stale, self.outdated) = (None, None, true, false);
     }
 
@@ -182,8 +222,31 @@ impl Searching {
         self.pattern.as_ref().map(|(_, regex)| regex)
     }
 
+    /// Updates `opened` from `tree` and starts the search again where it changed.
+    fn update_opened(&mut self, tree: &FileTree, folders: &[PathBuf]) {
+        if self.opened_at.as_ref().is_some_and(|paths| Arc::ptr_eq(paths, &tree.paths)) {
+            return;
+        }
+        let mut opened = match self.opened_at.replace(Arc::clone(&tree.paths)) {
+            Some(_) => self.opened.clone(),
+            None => OpenedFolders::new(),
+        };
+        opened.retain(|folder, _| {
+            let inside = |around: &PathBuf| paths::under(folder, &FilePath::from(around));
+            folders.iter().any(inside) && !tree.listing.entered(folder)
+        });
+        for (folder, children) in &tree.contents {
+            let files = children.paths.iter().filter(|path| !path.ends_with('/'));
+            opened.insert(folder.clone(), files.cloned().collect());
+        }
+        opened.retain(|_, files| !files.is_empty());
+        if opened != self.opened {
+            (self.opened, self.searched) = (opened, None);
+        }
+    }
+
     /// Puts the matches of one file among the results in the order of their paths, or takes the file out where none.
-    fn put(&mut self, found: Hits) {
+    fn put(&mut self, found: Hits, listing: &files::Listing) {
         let at = self.results.binary_search_by(|h| h.path.cmp(&found.path));
         if let Ok(at) = at {
             let old = (self.results[at].path.clone(), self.results[at].total);
@@ -196,6 +259,9 @@ impl Searching {
             (Ok(at), true) => self.results[at] = found,
             (Ok(at), false) => _ = (self.results.remove(at), self.paths.remove(at)),
             (Err(at), true) => {
+                if listing.ignores(&found.path) {
+                    self.ignored.insert(found.path.clone());
+                }
                 self.paths.insert(at, Arc::from(found.path.as_str()));
                 self.results.insert(at, found);
             }
@@ -205,8 +271,10 @@ impl Searching {
     }
 
     /// Merges the pending files into the results.
-    fn merge(&mut self) {
+    fn merge(&mut self, listing: &files::Listing) {
         let pending = std::mem::take(&mut self.pending);
+        let ignored = pending.iter().map(|found| &found.path).filter(|path| listing.ignores(path));
+        self.ignored.extend(ignored.cloned());
         for found in &pending {
             self.count(&found.path, found.total, true);
         }
@@ -384,6 +452,7 @@ impl WorkspaceSearch {
         let doc = tabs.active_tab().and_then(|tab| tabs.doc_of(tab));
         let selected = range.zip(doc).map(|(range, doc)| String::from(doc.text().slice(range)));
         let searching = self.searching.get_or_insert_with(Searching::default);
+        searching.opened_at = None;
         let query = &mut searching.form.query;
         if !tabs.contains(SEARCH) {
             ui::code::recall::toggles(ctx).put(query);
@@ -424,12 +493,9 @@ fn show(tabs: &mut Tabs) {
     }
 }
 
-/// The tree's filter and the paths that a search reads.
-pub(crate) type Tree<'a> = (&'a str, &'a Paths, &'a BTreeSet<String>);
-
 impl WorkspaceSearch {
     /// Restarts the search where files changed and gathers the matches found.
-    pub(crate) fn poll(&mut self, cx: &mut Window, tree: Tree) {
+    pub(crate) fn poll(&mut self, cx: &mut Window, tree: &FileTree) {
         let Some(searching) = &mut self.searching else { return };
         if let Some((ReplaceAll, _)) = cx.modal.take() {
             searching.replace_all(cx);
@@ -441,10 +507,10 @@ impl WorkspaceSearch {
         if searching.stale && cx.workspace.applying.is_none() {
             (searching.stale, searching.searched) = (false, None);
         }
-        let (filter, paths, _) = tree;
-        let same = searching.searched.as_ref().is_some_and(|(query, searched, walked)| {
-            (query, searched.as_str()) == (&searching.form.query, filter)
-                && Arc::ptr_eq(walked, paths)
+        searching.update_opened(tree, &cx.folders);
+        let same = searching.searched.as_ref().is_some_and(|(query, filter, walked)| {
+            (query, filter) == (&searching.form.query, &tree.filter)
+                && Arc::ptr_eq(walked, &tree.listing.files)
         });
         if !same {
             searching.start(cx, tree);
@@ -459,7 +525,7 @@ impl WorkspaceSearch {
                     searching.renew();
                 }
                 if pending {
-                    searching.merge();
+                    searching.merge(&tree.listing);
                 }
             } else if pending {
                 // The search may send nothing more for a while, so the files wake the window once they are due.
@@ -470,7 +536,7 @@ impl WorkspaceSearch {
             }
         }
         if searching.work.is_none() {
-            searching.search_changed(&cx.tabs);
+            searching.search_changed(&cx.tabs, &tree.listing);
         }
         searching.build_rows(&cx.ctx, &cx.folders, cx.shared.limits.frame_rows);
     }
@@ -504,7 +570,7 @@ impl WorkspaceSearch {
         window: &mut Window,
         (view, shown): (ViewId, Option<FilePath>),
     ) -> Option<(FilePath, Range<Position>)> {
-        let Window { tabs, folders, focus, modal, .. } = window;
+        let Window { tabs, folders, focus, modal, shared, .. } = window;
         let searching = self.searching.as_mut()?;
         if focus.takes(ui.ctx(), view) {
             searching.focus = Some(Field::Query);
@@ -526,10 +592,17 @@ impl WorkspaceSearch {
         let pressed = (!empty).then(|| searching.results(ui, id, (tabs, folders))).flatten();
         // A replace asked for while the search runs is confirmed once its count of matches is known.
         if searching.confirming
-            && let Tally::Found { matches, .. } = tally
+            && let Tally::Found { .. } = tally
         {
-            let files =
-                searching.results.iter().filter(|h| !searching.excludes(&h.path, None)).count();
+            searching.confirming = false;
+            let counts = searching.results.iter().map(|found| searching.included(found).count());
+            let (files, matches) =
+                counts.filter(|&n| n > 0).fold((0, 0), |(files, all), n| (files + 1, all + n));
+            if files == 0 {
+                let why = "Every match is left out of the replacement";
+                shared.toasts.push(Err(why.to_owned()));
+                return pressed;
+            }
             let plural = |n: usize, one: &str, many: &str| {
                 format!("{n} {}", if n == 1 { one } else { many })
             };
@@ -546,7 +619,6 @@ impl WorkspaceSearch {
             if tabs.popped() {
                 crate::window::raise(ui.ctx(), ui.ctx().parent_viewport_id());
             }
-            searching.confirming = false;
         }
         pressed
     }
@@ -580,32 +652,32 @@ impl Searching {
     }
 
     /// Starts a search of what the form asks, dropping the results of the last one.
-    fn start(&mut self, cx: &Window, tree: Tree) {
+    fn start(&mut self, cx: &Window, tree: &FileTree) {
         // The results of the last search stay a while as this one runs, but a query without a search ends now.
         self.pending.clear();
         (self.merged, self.outdated, self.started) = (None, true, Some(Instant::now()));
-        let ((filter, paths, ignored), query) = (tree, self.form.query.clone());
+        let (filter, query) = (tree.filter.clone(), self.form.query.clone());
+        let walked = Arc::clone(&tree.listing.files);
         let docs = cx.tabs.docs();
         let open: search::Open =
             docs.map(|d| (d.path().clone(), (d.version(), d.text().clone()))).collect();
         self.versions = open.iter().map(|(path, (version, _))| (path.clone(), *version)).collect();
-        self.searched = Some((query.clone(), filter.to_owned(), Arc::clone(paths)));
+        self.searched = Some((query.clone(), filter.clone(), Arc::clone(&walked)));
         self.work = None;
         if query.text.is_empty() {
             self.clear();
             self.renew();
             return;
         }
-        let paths = Arc::clone(paths);
-        let corpus = Corpus { folders: cx.folders.to_vec(), paths, ignored: ignored.clone(), open };
-        let filter = filter.to_owned();
+        let (folders, opened) = (cx.folders.to_vec(), self.opened.clone());
+        let corpus = Corpus { folders, walked, opened, open };
         let work =
             Work::start(&cx.ctx, None, move |job| search::search(&corpus, &query, &filter, job));
         self.work = Some(work);
     }
 
     /// Searches again each open file whose version differs from the one that the search read.
-    fn search_changed(&mut self, tabs: &Tabs) {
+    fn search_changed(&mut self, tabs: &Tabs, listing: &files::Listing) {
         let docs = tabs.docs().filter(|d| paths::on_disk(d.path()));
         let changed: Vec<_> =
             docs.filter(|d| self.versions.get(d.path()) != Some(&d.version())).collect();
@@ -623,7 +695,7 @@ impl Searching {
             let found =
                 search::hits(doc.path(), Some(doc.version()), &text, (&query, &regex), &stored);
             self.versions.insert(doc.path().clone(), doc.version());
-            self.put(found);
+            self.put(found, listing);
         }
     }
 
@@ -733,11 +805,9 @@ impl Searching {
         let query = self.form.query.clone();
         let with = self.form.replacement.clone();
         let Some(regex) = self.regex().cloned() else { return };
-        let files = self.results.iter().filter(|found| !self.excludes(&found.path, None));
+        let files = self.results.iter().filter(|found| self.included(found).next().is_some());
         let files = files.map(|found| {
-            let hits =
-                found.hits.iter().filter(|hit| !self.excludes(&found.path, Some(hit.start.0)));
-            let (edits, replaces) = hits
+            let (edits, replaces) = (self.included(found))
                 .map(|hit| {
                     let new = search::replacement(found, hit, (&query, &regex), &with);
                     ((hit.start, hit.end, new), hit.text.clone())
