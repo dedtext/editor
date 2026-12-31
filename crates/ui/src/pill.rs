@@ -48,7 +48,7 @@ fn dashed(painter: &egui::Painter, rect: Rect, radius: u8, color: Color32) {
         egui::epaint::RoundedRect::new(edge, corners),
     );
     path.extend(path.first().copied());
-    let around: f32 = path.windows(2).map(|ends| ends[0].distance(ends[1])).sum();
-    let dash = around / (around / 6.0).round().max(1.0) / 2.0;
+    let perimeter: f32 = path.windows(2).map(|ends| ends[0].distance(ends[1])).sum();
+    let dash = perimeter / (perimeter / 6.0).round().max(1.0) / 2.0;
     painter.extend(egui::Shape::dashed_line(&path, egui::Stroke::new(1.0, color), dash, dash));
 }

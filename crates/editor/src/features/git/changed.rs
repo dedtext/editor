@@ -51,12 +51,12 @@ impl Changed {
 pub(super) type ListKey = (PathBuf, Revision, Vec<(FilePath, Option<i32>)>);
 
 impl Git {
-    /// Looks up the repository around the file or folder `path`.
-    pub(super) fn around(&self, path: &str) -> Option<&Repo> {
+    /// Looks up the repository around the file or folder `path` among those already found.
+    pub(super) fn known_repo(&self, path: &str) -> Option<&Repo> {
         let known = self.found_in(path.as_ref()).or_else(|| self.found(path));
         known.or_else(|| {
-            let around = |repo: &&Repo| paths::under(path, &FilePath::from(&repo.top));
-            self.repos.values().filter(around).max_by_key(|repo| repo.top.as_os_str().len())
+            let contains = |repo: &&Repo| paths::under(path, &FilePath::from(&repo.top));
+            self.repos.values().filter(contains).max_by_key(|repo| repo.top.as_os_str().len())
         })
     }
 
@@ -64,7 +64,7 @@ impl Git {
     ///
     /// An open file is listed by its text and not by the file on disk. It gives none until git has compared the files.
     pub(super) fn changed(&mut self, window: &Window, path: &str) -> Option<Arc<Vec<Changed>>> {
-        let repo = self.around(path)?;
+        let repo = self.known_repo(path)?;
         let (top, revision) = (repo.top.clone(), repo.revision);
         let state = Arc::clone(repo.state.as_ref().filter(|state| state.compares)?);
         let within = FilePath::from(&top);
@@ -108,7 +108,8 @@ impl Git {
         }
         for doc in docs {
             let Some(base) = self.bases.get(doc.path()) else { continue };
-            let Some(relative) = self.around(doc.path()).and_then(|repo| repo.relative(doc.path()))
+            let Some(relative) =
+                self.known_repo(doc.path()).and_then(|repo| repo.relative(doc.path()))
             else {
                 continue;
             };

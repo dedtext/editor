@@ -49,7 +49,9 @@ pub(super) struct Stagings {
 impl Git {
     /// Stages every change of `files`, or unstages them where `stages` is false.
     pub(super) fn stage_files(&mut self, window: &Window, files: &[&Changed], stages: bool) {
-        let Some(repo) = files.first().and_then(|file| self.around(&file.path)) else { return };
+        let Some(repo) = files.first().and_then(|file| self.known_repo(&file.path)) else {
+            return;
+        };
         let (mut paths, mut texts) = (Vec::new(), Vec::new());
         for file in files {
             let Some(relative) = repo.relative(&file.path) else { continue };
@@ -84,7 +86,7 @@ impl Git {
         if file.untracked() || (compared.chunks.len() == 1 && (new || deletes)) {
             return self.stage_files(window, &[file], !chunk.staged);
         }
-        let Some(repo) = self.around(&file.path) else { return };
+        let Some(repo) = self.known_repo(&file.path) else { return };
         let Some(relative) = repo.relative(&file.path) else { return };
         let (top, max_size) = (repo.top.clone(), self.limits.diff_size);
         let kind = Change::Chunk { relative, compared: Arc::clone(compared), chunk, max_size };

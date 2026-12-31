@@ -73,13 +73,13 @@ pub struct Search {
     query: Query,
     text: Rope,
     /// The char that the matches are kept around.
-    around: usize,
+    center: usize,
 }
 
 impl Search {
     /// Searches the text until `cancelled`. The matches of a cancelled search are incomplete.
     pub fn run(&self, cancelled: impl Fn() -> bool) -> Found {
-        matches(&self.query, &self.text, self.around, cancelled)
+        matches(&self.query, &self.text, self.center, cancelled)
     }
 }
 
@@ -185,9 +185,9 @@ impl Preview {
         let to = text.byte_to_char((end + CONTEXT).min(text.len_bytes()));
         let from = from.max(text.line_to_char(text.char_to_line(chars.start)));
         let to = to.min(text.line_to_char(text.char_to_line(chars.end) + 1)).max(chars.end);
-        let (around, mut out) = (String::from(text.slice(from..to)), String::new());
+        let (haystack, mut out) = (String::from(text.slice(from..to)), String::new());
         let at = start - text.char_to_byte(from);
-        self.query.expand(regex, &around, at, &self.replacement, &mut out);
+        self.query.expand(regex, &haystack, at, &self.replacement, &mut out);
         out.replace("\r\n", " ").replace(['\r', '\n'], " ")
     }
 }
@@ -216,8 +216,8 @@ pub struct Found {
 enum Landing {
     /// On the kept match at this index.
     At(usize),
-    /// A step past the matches kept that runs the act again around this char.
-    Around(usize, Act),
+    /// Past the matches kept. A new search centers on this char, and the act runs again after it.
+    Search(usize, Act),
 }
 
 /// Finds which match in `chars` equals `selection`, in either direction.
@@ -238,9 +238,9 @@ impl Found {
         Some(match (at < self.chars.len(), self.ends()) {
             _ if self.total == 0 => return None,
             (true, _) => Landing::At(at),
-            (false, (_, false)) => Landing::Around(from, act),
+            (false, (_, false)) => Landing::Search(from, act),
             (false, (true, true)) => Landing::At(0),
-            (false, (false, true)) => Landing::Around(0, Act::First),
+            (false, (false, true)) => Landing::Search(0, Act::First),
         })
     }
 
@@ -250,9 +250,9 @@ impl Found {
         Some(match (at, self.ends()) {
             _ if self.total == 0 => return None,
             (Some(at), _) => Landing::At(at),
-            (None, (false, _)) => Landing::Around(before, act),
+            (None, (false, _)) => Landing::Search(before, act),
             (None, (true, true)) => Landing::At(self.chars.len() - 1),
-            (None, (true, false)) => Landing::Around(usize::MAX, Act::Last),
+            (None, (true, false)) => Landing::Search(usize::MAX, Act::Last),
         })
     }
 }
@@ -267,11 +267,11 @@ const OVERLAP: usize = if cfg!(test) { 64 } else { 1 << 20 };
 
 /// Searches `text` for the query `query` with its toggles until `cancelled`.
 ///
-/// Every match is counted, and at most [`MAX_MATCHES`] are kept, those around char `around` with at most half before it.
-fn matches(query: &Query, text: &Rope, around: usize, cancelled: impl Fn() -> bool) -> Found {
+/// Every match is counted, and at most [`MAX_MATCHES`] are kept, those around char `center` with at most half before it.
+fn matches(query: &Query, text: &Rope, center: usize, cancelled: impl Fn() -> bool) -> Found {
     let Some(regex) = query.pattern() else { return Found { wrong: true, ..Found::default() } };
     let (mut window, mut first, mut total) = (std::collections::VecDeque::new(), 0, 0);
-    // The kept matches that start before `around`, and whether the matches after it fill what is kept.
+    // The kept matches that start before `center`, and whether the matches after it fill what is kept.
     let (mut before, mut full) = (0, false);
     // Each match's chars, counted on from the last's in its window rather than from the window's start.
     let (mut part, mut byte, mut char) = (usize::MAX, 0, 0);
@@ -289,7 +289,7 @@ fn matches(query: &Query, text: &Rope, around: usize, cancelled: impl Fn() -> bo
             char
         };
         let chars = at(m.start)..at(m.end);
-        before += usize::from(chars.start < around);
+        before += usize::from(chars.start < center);
         window.push_back(chars);
         if window.len() > MAX_MATCHES && before > MAX_MATCHES / 2 {
             window.pop_front();
@@ -492,8 +492,8 @@ impl Find {
         match &mut self.search {
             Some(search) if same(search) && self.center.is_none() => search.text = text.clone(),
             _ => {
-                let around = self.center.take().unwrap_or(caret);
-                let search = Search { query: self.query.clone(), text: text.clone(), around };
+                let center = self.center.take().unwrap_or(caret);
+                let search = Search { query: self.query.clone(), text: text.clone(), center };
                 self.search = Some(Pending { request: Arc::new(search), text: text.clone() });
             }
         }
@@ -515,15 +515,15 @@ impl Find {
         // The lines around the matches, so that anchors and word boundaries see what the search saw.
         let lines = text.line_to_char(text.char_to_line(span.start))
             ..text.line_to_char(text.char_to_line(span.end) + 1);
-        let (around, base) =
+        let (haystack, base) =
             (String::from(text.slice(lines.clone())), text.char_to_byte(lines.start));
         let byte = |char: usize| text.char_to_byte(char) - base;
         let (mut out, mut from, query) = (String::new(), byte(span.start), &self.query);
         for m in chars {
-            out.push_str(&around[from..byte(m.start)]);
+            out.push_str(&haystack[from..byte(m.start)]);
             match &found.regex {
                 Some(regex) => {
-                    query.expand(regex, &around, byte(m.start), &self.replacement, &mut out)
+                    query.expand(regex, &haystack, byte(m.start), &self.replacement, &mut out)
                 }
                 None => out.push_str(&self.replacement),
             }
@@ -685,9 +685,9 @@ impl Find {
                 Act::Previous => found.before(from, Act::Previous),
                 _ if found.total == 0 => None,
                 Act::First if starts => Some(Landing::At(0)),
-                Act::First => Some(Landing::Around(0, Act::First)),
+                Act::First => Some(Landing::Search(0, Act::First)),
                 Act::Last if ends => Some(Landing::At(count - 1)),
-                Act::Last => Some(Landing::Around(usize::MAX, Act::Last)),
+                Act::Last => Some(Landing::Search(usize::MAX, Act::Last)),
                 Act::ReplaceAll => None,
             };
             match landing {
@@ -696,9 +696,9 @@ impl Find {
                     *selection = (m.start, m.end);
                     self.reveal = Some(m.start);
                 }
-                // The search around the step keeps the match that it lands on, and the step waits for it.
-                Some(Landing::Around(around, step)) => {
-                    self.center = Some(around);
+                // The new search keeps the match that the step lands on, and the step waits for it.
+                Some(Landing::Search(center, step)) => {
+                    self.center = Some(center);
                     self.waiting =
                         std::iter::once(step).chain(acts[n + 1..].iter().copied()).collect();
                     break;

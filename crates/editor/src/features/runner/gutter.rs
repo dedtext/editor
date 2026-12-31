@@ -180,8 +180,8 @@ impl Runner {
         let text = doc.text();
         let line = text.char_to_line(tab.views.text.selection.1.min(text.len_chars()));
         let (_, found) = doc.runnables()?;
-        let around = found.iter().filter(|r| r.line <= line && line <= r.end);
-        around.max_by_key(|r| r.line).map(|r| r.target.clone())
+        let blocks = found.iter().filter(|r| r.line <= line && line <= r.end);
+        blocks.max_by_key(|r| r.line).map(|r| r.target.clone())
     }
 
     /// Picks the action that the tab band of `view` offers for the whole unit, such as Build or Run Tests.

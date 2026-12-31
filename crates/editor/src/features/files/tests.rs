@@ -2633,9 +2633,9 @@ fn trust_follows_a_renamed_folder_and_leaves_the_old_path() {
 /// Opens a window on a folder below the folder `name` and waits until the watcher passes on changes there.
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 fn watched_window(name: &str) -> (Screen, Root) {
-    let around = folder(name, &[("project/a.txt", "a\n"), ("project/src/b.txt", "b\n")]);
+    let parent = folder(name, &[("project/a.txt", "a\n"), ("project/src/b.txt", "b\n")]);
     let screen = Screen::new(egui::vec2(1280.0, 840.0));
-    let mut app = app(&screen.ctx, around.join("project"));
+    let mut app = app(&screen.ctx, parent.join("project"));
     walked(&screen, &mut app);
     assert!(app.extensions.tree.watcher.flush(app.root(), Duration::from_secs(20)));
     walked(&screen, &mut app);
@@ -2672,9 +2672,9 @@ fn a_workspace_folder_that_another_program_renames_is_followed_with_its_unsaved_
 #[test]
 fn a_rename_of_a_folder_around_the_workspace_is_followed_once_the_window_comes_to_the_front() {
     let (screen, mut app) = watched_window("follow-around");
-    let around = app.root().parent().unwrap().to_path_buf();
-    let new = around.with_file_name("follow-around-renamed");
-    std::fs::rename(&around, &new).unwrap();
+    let parent = app.root().parent().unwrap().to_path_buf();
+    let new = parent.with_file_name("follow-around-renamed");
+    std::fs::rename(&parent, &new).unwrap();
     frames(&screen, &mut app, vec![vec![egui::Event::WindowFocused(true)]]);
     until(&screen, &mut app, |app| app.root() == new.join("project"));
 }

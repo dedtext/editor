@@ -129,7 +129,7 @@ pub type Stop<'a> = &'a (dyn Fn() -> bool + Sync);
 
 /// The ignore files of a folder and of the folders around it.
 struct Rules {
-    around: Option<Arc<Rules>>,
+    inherited: Option<Arc<Rules>>,
     /// Whether the folder is the top of a repository. Git's rules from outside do not apply in the repository.
     repository: bool,
     /// The matchers of `.ignore`, `.gitignore` and git's `info/exclude`. An earlier one decides.
@@ -142,7 +142,7 @@ impl Rules {
     /// Reads the ignore files that `folder` contains, and adds its `info/exclude` to `excludes`.
     fn read(
         folder: &Path,
-        around: Option<Arc<Rules>>,
+        inherited: Option<Arc<Rules>>,
         excludes: &mut Excludes,
         contains: impl Fn(&str) -> bool,
     ) -> Option<Arc<Rules>> {
@@ -154,7 +154,7 @@ impl Rules {
         }
         let files = [file(".ignore"), file(".gitignore"), exclude];
         if !repository && files.iter().all(Option::is_none) {
-            return around;
+            return inherited;
         }
         let matchers = files.map(|file| {
             let mut builder = GitignoreBuilder::new(folder);
@@ -162,17 +162,17 @@ impl Rules {
             _ = file.map(|file| builder.add(file));
             builder.build().unwrap_or_else(|_| Gitignore::empty())
         });
-        Some(Arc::new(Rules { around, repository, matchers }))
+        Some(Arc::new(Rules { inherited, repository, matchers }))
     }
 
     /// Reads the ignore files that apply to `root` from outside it, and only git's global one unless `outer`.
-    fn around(root: &Path, outer: bool, excludes: &mut Excludes) -> Option<Arc<Rules>> {
+    fn read_inherited(root: &Path, outer: bool, excludes: &mut Excludes) -> Option<Arc<Rules>> {
         let (global, _) = GitignoreBuilder::new(root).build_global();
         let matchers = [Gitignore::empty(), Gitignore::empty(), global];
-        let global = Some(Arc::new(Rules { around: None, repository: false, matchers }));
+        let global = Some(Arc::new(Rules { inherited: None, repository: false, matchers }));
         let folders: Vec<&Path> = root.ancestors().skip(1).filter(|_| outer).collect();
-        folders.into_iter().rev().fold(global, |around, folder| {
-            Rules::read(folder, around, excludes, |name| folder.join(name).exists())
+        folders.into_iter().rev().fold(global, |inherited, folder| {
+            Rules::read(folder, inherited, excludes, |name| folder.join(name).exists())
         })
     }
 
@@ -180,9 +180,9 @@ impl Rules {
     fn ignores(&self, path: &Path, is_dir: bool) -> bool {
         let chain = |git: bool| {
             let mut outside = false;
-            std::iter::successors(Some(self), |rules| rules.around.as_deref()).filter(
+            std::iter::successors(Some(self), |rules| rules.inherited.as_deref()).filter(
                 move |rules| {
-                    let applies = !(git && outside) || rules.around.is_none();
+                    let applies = !(git && outside) || rules.inherited.is_none();
                     outside |= rules.repository;
                     applies
                 },
@@ -216,7 +216,7 @@ struct Entrance {
     /// The path from the root. Every path but the root's empty one ends in a `/`.
     path: String,
     on_disk: PathBuf,
-    around: Option<Arc<Rules>>,
+    inherited: Option<Arc<Rules>>,
 }
 
 /// The findings of one thread of a walk.
@@ -309,7 +309,7 @@ impl Walk<'_> {
     ///
     /// A folder with more than `room` entries is left pending.
     fn enter(&self, folder: Entrance, room: usize, found: &mut Found) -> Vec<Entrance> {
-        let Entrance { path: base, on_disk, around } = folder;
+        let Entrance { path: base, on_disk, inherited } = folder;
         let read = on_disk.read_dir().map(|entries| {
             let entries =
                 entries.flatten().filter_map(|e| Some((e.file_name(), e.file_type().ok()?)));
@@ -329,7 +329,7 @@ impl Walk<'_> {
             }
         };
         let contains = |name: &str| entries.iter().any(|(entry, _)| entry == name);
-        let rules = Rules::read(&on_disk, around, &mut found.excludes, contains);
+        let rules = Rules::read(&on_disk, inherited, &mut found.excludes, contains);
         let (mut inner, mut path, count) = (Vec::new(), base.clone(), found.paths.len());
         for (name, kind) in entries {
             if !kind.is_dir() && !kind.is_file() {
@@ -351,7 +351,7 @@ impl Walk<'_> {
             if ignored {
                 found.ignored.push(path.clone());
             } else if kind.is_dir() {
-                inner.push(Entrance { path: path.clone(), on_disk: at, around: rules.clone() });
+                inner.push(Entrance { path: path.clone(), on_disk: at, inherited: rules.clone() });
             }
         }
         self.count.fetch_add(found.paths.len() - count, Ordering::Relaxed);
@@ -448,8 +448,8 @@ pub(crate) fn walk(
         changed: Condvar::new(),
     };
     let mut first = Found::default();
-    let around = Rules::around(&root, outer, &mut first.excludes);
-    let top = Entrance { path: String::new(), on_disk: root.clone(), around };
+    let inherited = Rules::read_inherited(&root, outer, &mut first.excludes);
+    let top = Entrance { path: String::new(), on_disk: root.clone(), inherited };
     let home = std::env::home_dir().and_then(|home| dunce::canonicalize(home).ok());
     let waits = |folder: &Entrance| {
         folder.on_disk.file_name().is_some_and(|name| waits(&root, home.as_deref(), name))

@@ -1087,8 +1087,8 @@ mod tests {
     #[test]
     fn option_draws_a_shape_from_its_center() {
         let (a, b) = (pos2(50.0, 50.0), pos2(70.0, 60.0));
-        let around = Rect::from_min_max(pos2(30.0, 40.0), pos2(70.0, 60.0));
-        assert_eq!(ShapeKind::Rect.between(a, b, ALT), Shape::Rect(around));
+        let centered = Rect::from_min_max(pos2(30.0, 40.0), pos2(70.0, 60.0));
+        assert_eq!(ShapeKind::Rect.between(a, b, ALT), Shape::Rect(centered));
         assert_eq!(ShapeKind::Line.between(a, b, ALT), Shape::Line(pos2(30.0, 40.0), b));
         let circle = Rect::from_min_max(pos2(30.0, 30.0), pos2(70.0, 70.0));
         assert_eq!(ShapeKind::Oval.between(a, b, SHIFT | ALT), Shape::Oval(circle));
@@ -1111,8 +1111,8 @@ mod tests {
         let rect = Shape::Rect(Rect::from_min_max(pos2(0.0, 0.0), pos2(40.0, 20.0)));
         let wider = Rect::from_min_max(pos2(0.0, 0.0), pos2(80.0, 40.0));
         assert_eq!(rect.reshaped(2, pos2(80.0, 25.0), SHIFT), Shape::Rect(wider));
-        let around = Rect::from_min_max(pos2(-10.0, -5.0), pos2(50.0, 25.0));
-        assert_eq!(rect.reshaped(2, pos2(50.0, 25.0), ALT), Shape::Rect(around));
+        let centered = Rect::from_min_max(pos2(-10.0, -5.0), pos2(50.0, 25.0));
+        assert_eq!(rect.reshaped(2, pos2(50.0, 25.0), ALT), Shape::Rect(centered));
     }
 
     #[test]

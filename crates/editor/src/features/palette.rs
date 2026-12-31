@@ -498,8 +498,8 @@ impl Palette {
             return;
         }
         let ignored = |folder: &str| {
-            let around = last.filter(|scope| folder.starts_with(&scope.folder));
-            listing.ignored.contains(folder) || around.is_some_and(|scope| scope.ignored)
+            let ancestor = last.filter(|scope| folder.starts_with(&scope.folder));
+            listing.ignored.contains(folder) || ancestor.is_some_and(|scope| scope.ignored)
         };
         let scope = folder.map(|folder| Scope {
             folder: folder.to_string(),

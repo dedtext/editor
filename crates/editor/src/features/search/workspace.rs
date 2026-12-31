@@ -232,7 +232,7 @@ impl Searching {
             None => OpenedFolders::new(),
         };
         opened.retain(|folder, _| {
-            let inside = |around: &PathBuf| paths::under(folder, &FilePath::from(around));
+            let inside = |root: &PathBuf| paths::under(folder, &FilePath::from(root));
             folders.iter().any(inside) && !tree.listing.entered(folder)
         });
         for (folder, children) in &tree.contents {

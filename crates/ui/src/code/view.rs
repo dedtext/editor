@@ -1259,12 +1259,12 @@ pub(super) fn view(
         true => text.len_lines(),
         false => (at.line + screen * 2).min(text.len_lines()),
     };
-    let mut around = String::new();
+    let mut prefixes = String::new();
     for line in (above..below).map(|line| text.line(line)) {
         let cut = line.byte_to_char(line.len_bytes().min(GRID));
-        around.extend(line.slice(..cut).chunks().chain((cut < line.len_chars()).then_some("\n")));
+        prefixes.extend(line.slice(..cut).chunks().chain((cut < line.len_chars()).then_some("\n")));
     }
-    let (levels, line_sides) = (indents(&around, rules.width), sides(&around));
+    let (levels, line_sides) = (indents(&prefixes, rules.width), sides(&prefixes));
     // The sides change only the paragraphs of a conflict, so the others are drawn as they were measured.
     let sided = RefCell::default();
     let cache = if line_sides.iter().any(Option::is_some) { &sided } else { &cache };

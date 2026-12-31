@@ -57,10 +57,10 @@ impl Git {
     /// It is the folder of the workspace that the diff is in, or else the top of the repository.
     fn root(&self, window: &Window) -> Option<FilePath> {
         let path = self.diff.scope.as_ref()?.path();
-        let top = FilePath::from(&self.around(path)?.top);
+        let top = FilePath::from(&self.known_repo(path)?.top);
         let folders = window.folders.iter().map(FilePath::from);
-        let around = folders.filter(|folder| paths::under(path, folder));
-        let nearest = around.max_by_key(|folder| folder.len());
+        let ancestors = folders.filter(|folder| paths::under(path, folder));
+        let nearest = ancestors.max_by_key(|folder| folder.len());
         // A folder of the workspace around the whole repository lists the repository.
         Some(nearest.filter(|folder| paths::under(folder, &top)).unwrap_or(top))
     }

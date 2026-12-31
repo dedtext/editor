@@ -34,8 +34,8 @@ impl Fit {
         match self {
             Fit::Picture(size) => fitted_window(window, page, size),
             Fit::Page(size) => {
-                let around = (window - page).max(Vec2::ZERO);
-                let fitted = (around + size).min(Vec2::from(WINDOW)).round();
+                let chrome = (window - page).max(Vec2::ZERO);
+                let fitted = (chrome + size).min(Vec2::from(WINDOW)).round();
                 Some(Vec2::new(fitted.x.max(MIN_WINDOW.x), fitted.y))
             }
         }
@@ -58,10 +58,10 @@ pub fn fitted_window(window: Vec2, page: Vec2, size: Vec2) -> Option<Vec2> {
     if size.x <= 0.0 || size.y <= 0.0 {
         return None;
     }
-    let around = (window - page).max(Vec2::ZERO);
-    let room = (Vec2::from(WINDOW) - around).max(Vec2::splat(1.0));
+    let chrome = (window - page).max(Vec2::ZERO);
+    let room = (Vec2::from(WINDOW) - chrome).max(Vec2::splat(1.0));
     let scale = (room.x / size.x).min(room.y / size.y).min(1.0);
-    Some((around + size * scale).max(MIN_WINDOW).round())
+    Some((chrome + size * scale).max(MIN_WINDOW).round())
 }
 
 /// Fits the window to the view of `path` on a page of `page` points.

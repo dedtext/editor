@@ -454,7 +454,7 @@ impl Git {
     /// stays at rest. Each state that git gives sets the wait between looks to [`POLL_RATIO`] times what it took.
     fn refresh(&mut self, ctx: &egui::Context, docs: &[FilePath], forced: bool) {
         let scope = self.diff.scope.as_ref().map(|scope| scope.path().clone());
-        let diffed = scope.and_then(|path| Some(self.around(&path)?.top.clone()));
+        let diffed = scope.and_then(|path| Some(self.known_repo(&path)?.top.clone()));
         for repo in self.repos.values_mut() {
             repo.stale |= !repo.watching.take().is_empty();
             let (states, _) = work::poll(&mut repo.state_query);

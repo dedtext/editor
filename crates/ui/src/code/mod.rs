@@ -2144,8 +2144,8 @@ fn parse(ui: &Ui, text: &str, prose: &Prose) -> Vec<Part> {
                 }
                 html::Step::Block { name, align } => {
                     r.break_block(ui, prose);
-                    let around = r.blocks.last().map_or(Align::Min, |(_, align)| *align);
-                    r.blocks.push((name, align.unwrap_or(around)));
+                    let parent_align = r.blocks.last().map_or(Align::Min, |(_, align)| *align);
+                    r.blocks.push((name, align.unwrap_or(parent_align)));
                     continue;
                 }
                 html::Step::EndBlock(name) => {

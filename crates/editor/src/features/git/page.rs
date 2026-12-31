@@ -199,7 +199,8 @@ pub(super) fn led_file(tabs: &Tabs) -> Option<&Tab> {
 impl Git {
     /// Whether a diff of `path` can open.
     pub(crate) fn diffs(&self, path: &str) -> bool {
-        paths::on_disk(path) && self.around(path).is_some_and(|repo: &Repo| repo.state.is_some())
+        paths::on_disk(path)
+            && self.known_repo(path).is_some_and(|repo: &Repo| repo.state.is_some())
     }
 
     /// Opens the diff of the file or the folder at `path` in the other pane.
@@ -302,7 +303,7 @@ impl Git {
             });
         };
         let Some(files) = self.changed(window, scope.path()) else {
-            match self.around(scope.path()).is_some() || !self.finding.is_empty() {
+            match self.known_repo(scope.path()).is_some() || !self.finding.is_empty() {
                 true => ui::loading(ui, "Comparing…", window.shared.limits.refresh),
                 false => words(ui, "No differences"),
             }
